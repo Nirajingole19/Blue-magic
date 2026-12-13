@@ -1,0 +1,6 @@
+{
+  "name": "ReelFrame",
+  "description": "A social cinema platform for cinephiles to review, rate, and discuss films.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

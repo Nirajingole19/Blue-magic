@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-cinema-canvas: #0B0F17;
+  --color-cinema-surface: #121826;
+  --color-cinema-elevated: #1A2234;
+  --color-cinema-border: #1F2937;
+  --color-cinema-crimson: #E11D48;
+  --color-cinema-crimson-bright: #F43F5E;
+  --color-cinema-star: #F59E0B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #0B0F17;
+    color: #F8FAFC;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

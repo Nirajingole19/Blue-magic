@@ -1,0 +1,233 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Publicly visible cinephile profile without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
+        "bio": { "type": "string", "maxLength": 240 },
+        "location": { "type": "string", "maxLength": 60 },
+        "favoriteDirector": { "type": "string", "maxLength": 80 },
+        "favoriteFilms": { "type": "array" },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "avatarGradient": { "type": "string", "maxLength": 60 },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "bio",
+        "followersCount",
+        "followingCount",
+        "verified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Owner-only private account data containing email and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["member"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Film": {
+      "title": "Film",
+      "description": "User-submitted custom film entry extending the curated cinema catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "year": { "type": "integer" },
+        "director": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "runtimeMins": { "type": "integer" },
+        "genres": { "type": "array" },
+        "synopsis": { "type": "string", "maxLength": 600 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "year",
+        "director",
+        "runtimeMins",
+        "genres",
+        "synopsis",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Cinephile film review with 1-5 whole-star rating and optional spoiler flag.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "filmId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "filmTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "filmYear": { "type": "integer" },
+        "filmDirector": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "rating": { "type": "integer" },
+        "hasSpoilers": { "type": "boolean" },
+        "watchFormat": { "type": "string", "maxLength": 40 },
+        "reviewText": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "tags": { "type": "array" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "filmId",
+        "filmTitle",
+        "filmYear",
+        "filmDirector",
+        "rating",
+        "hasSpoilers",
+        "reviewText",
+        "tags",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewComment": {
+      "title": "ReviewComment",
+      "description": "Discussion comment on a film review.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "authorUid", "text", "createdAt"]
+    },
+    "ReviewLike": {
+      "title": "ReviewLike",
+      "description": "Per-user like marker on a review.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "reviewId", "createdAt"]
+    },
+    "WatchlistItem": {
+      "title": "WatchlistItem",
+      "description": "Saved film in a member's watchlist.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "filmId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "filmTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "filmYear": { "type": "integer" },
+        "filmDirector": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "filmId", "filmTitle", "filmYear", "filmDirector", "addedAt"]
+    },
+    "BookmarkItem": {
+      "title": "BookmarkItem",
+      "description": "Saved review bookmark for a member.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "reviewId", "addedAt"]
+    },
+    "FollowEdge": {
+      "title": "FollowEdge",
+      "description": "Directed follow relationship between cinephiles.",
+      "type": "object",
+      "properties": {
+        "followerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerUid", "targetUid", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Activity alert delivered to a member.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["like", "comment", "follow"] },
+        "reviewId": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "actorUid", "type", "message", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public cinephile profiles readable without exposing PII."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Private user account records restricted to the owning user."
+    },
+    "/users/{uid}/watchlist/{filmId}": {
+      "schema": { "$ref": "#/entities/WatchlistItem" },
+      "description": "Personal watchlist entries for a member."
+    },
+    "/users/{uid}/bookmarks/{reviewId}": {
+      "schema": { "$ref": "#/entities/BookmarkItem" },
+      "description": "Personal saved review bookmarks for a member."
+    },
+    "/users/{uid}/following/{targetUid}": {
+      "schema": { "$ref": "#/entities/FollowEdge" },
+      "description": "Cinephiles followed by the owning user."
+    },
+    "/films/{filmId}": {
+      "schema": { "$ref": "#/entities/Film" },
+      "description": "Custom community-logged films."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public film reviews and star ratings."
+    },
+    "/reviews/{reviewId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ReviewComment" },
+      "description": "Threaded discussion comments on a review."
+    },
+    "/reviews/{reviewId}/likes/{likeUid}": {
+      "schema": { "$ref": "#/entities/ReviewLike" },
+      "description": "Like records synced atomically with parent review likesCount."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Recipient-scoped notifications for likes, comments, and follows."
+    }
+  }
+}
