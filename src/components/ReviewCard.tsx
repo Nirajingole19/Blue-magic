@@ -3,6 +3,7 @@ import {
   Bookmark,
   CheckCircle2,
   Eye,
+  Flag,
   Heart,
   MessageCircle,
   Share2,
@@ -32,6 +33,7 @@ interface ReviewCardProps {
   onOpenProfile: (uid: string) => void;
   onTagClick: (tag: string) => void;
   onDeleteReview: (reviewId: string) => void;
+  onReportReview?: (review: FilmReview) => void;
 }
 
 export function ReviewCard({
@@ -50,12 +52,13 @@ export function ReviewCard({
   onOpenProfile,
   onTagClick,
   onDeleteReview,
+  onReportReview,
 }: ReviewCardProps) {
   const [spoilerRevealed, setSpoilerRevealed] = useState(false);
   const isOwn = currentUid !== null && currentUid === review.authorUid;
 
   return (
-    <article className="bg-[#0B1224]/95 border border-[#1C2B4F] hover:border-sky-400/35 rounded-2xl overflow-hidden transition-colors shadow-xl shadow-blue-950/30">
+    <article className="bobble-surface hover:border-sky-400/40 overflow-hidden transition-colors">
       {/* Author Header */}
       <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -223,18 +226,31 @@ export function ReviewCard({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onToggleBookmark(review)}
-          className={`p-2 rounded-lg transition-colors ${
-            isBookmarked
-              ? 'text-sky-400 bg-blue-600/20 hover:bg-blue-600/30'
-              : 'text-slate-400 hover:text-sky-400 hover:bg-[#111C38]'
-          }`}
-          aria-label={isBookmarked ? 'Remove saved review' : 'Save review'}
-        >
-          <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-sky-400' : ''}`} />
-        </button>
+        <div className="flex items-center gap-1">
+          {!isOwn && onReportReview && (
+            <button
+              type="button"
+              onClick={() => onReportReview(review)}
+              className="bobble-btn p-2 text-slate-500 hover:text-amber-300 hover:bg-[#111C38] transition-colors"
+              aria-label="Report review"
+              title="Report"
+            >
+              <Flag className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onToggleBookmark(review)}
+            className={`bobble-btn p-2 transition-colors ${
+              isBookmarked
+                ? 'text-sky-400 bg-blue-600/20 hover:bg-blue-600/30'
+                : 'text-slate-400 hover:text-sky-400 hover:bg-[#111C38]'
+            }`}
+            aria-label={isBookmarked ? 'Remove saved review' : 'Save review'}
+          >
+            <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-sky-400' : ''}`} />
+          </button>
+        </div>
       </div>
     </article>
   );

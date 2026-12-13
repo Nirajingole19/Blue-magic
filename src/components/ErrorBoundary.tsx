@@ -1,5 +1,5 @@
 import React from 'react';
-import { Film, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -37,9 +37,11 @@ export class ErrorBoundary extends React.Component<
       return (
         <div className="min-h-screen bg-[#050914] text-slate-100 flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-6 space-y-4 text-center shadow-2xl">
-            <div className="w-12 h-12 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center mx-auto">
-              <Film className="w-6 h-6 text-sky-400" />
-            </div>
+            <img
+              src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
+              alt="Magic Blue"
+              className="w-14 h-14 rounded-2xl object-cover mx-auto shadow-lg shadow-blue-900/50"
+            />
             <div className="space-y-1.5">
               <h2 className="text-xl font-display font-semibold text-white">
                 Screening Interrupted

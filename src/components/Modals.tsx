@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Clapperboard,
-  Film as FilmIcon,
   Link2,
   LogOut,
   MessageCircle,
@@ -1518,9 +1517,11 @@ export function AuthModal({
         <div className="p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50">
-                <FilmIcon className="w-5 h-5 text-white" />
-              </div>
+              <img
+                src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
+                alt="Magic Blue"
+                className="w-11 h-11 rounded-2xl object-cover shadow-lg shadow-blue-900/50 shrink-0"
+              />
               <div>
                 <h2 className="font-display text-lg font-bold text-white">
                   Magic Blue

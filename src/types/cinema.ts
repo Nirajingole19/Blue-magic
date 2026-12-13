@@ -1,3 +1,5 @@
+export type ThemeMode = 'bobble' | 'midnight';
+
 export interface CinephileProfile {
   uid: string;
   displayName: string;
@@ -11,6 +13,7 @@ export interface CinephileProfile {
   followersCount: number;
   followingCount: number;
   verified: boolean;
+  suspended?: boolean;
   isEditorial?: boolean;
 }
 
@@ -56,6 +59,35 @@ export interface FilmReview {
   isEditorial?: boolean;
 }
 
+export interface SocialPost {
+  id: string;
+  authorUid: string;
+  mediaType: 'photo' | 'video' | 'text';
+  caption: string;
+  filmTitle?: string;
+  mediaUrl?: string;
+  posterUrl?: string;
+  hasLocalMedia: boolean;
+  isAiGenerated?: boolean;
+  aiPrompt?: string;
+  tags: string[];
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  createdAtLabel: string;
+  createdAtMs: number;
+  isEditorial?: boolean;
+}
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  authorUid: string;
+  text: string;
+  createdAtLabel: string;
+  createdAtMs: number;
+}
+
 export interface WatchlistEntry {
   filmId: string;
   filmTitle: string;
@@ -69,8 +101,10 @@ export interface CineNotification {
   id: string;
   recipientUid: string;
   actorUid: string;
-  type: 'like' | 'comment' | 'follow';
+  type: 'like' | 'comment' | 'follow' | 'message';
   reviewId?: string;
+  postId?: string;
+  videoId?: string;
   message: string;
   read: boolean;
   createdAtLabel: string;
@@ -106,3 +140,35 @@ export interface VideoComment {
   createdAtMs: number;
 }
 
+export interface Conversation {
+  id: string;
+  participants: string[];
+  lastMessage: string;
+  lastSenderUid: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  updatedAtLabel: string;
+}
+
+export interface DirectMessage {
+  id: string;
+  conversationId: string;
+  senderUid: string;
+  text: string;
+  createdAtLabel: string;
+  createdAtMs: number;
+}
+
+export interface ModerationReport {
+  id: string;
+  reporterUid: string;
+  targetType: 'post' | 'review' | 'video' | 'user';
+  targetId: string;
+  targetLabel?: string;
+  targetAuthorUid?: string;
+  reason: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  adminNote?: string;
+  createdAtLabel: string;
+  createdAtMs: number;
+}

@@ -17,6 +17,7 @@
         "followersCount": { "type": "integer" },
         "followingCount": { "type": "integer" },
         "verified": { "type": "boolean" },
+        "suspended": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -31,6 +32,17 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Explicitly granted platform moderator/admin record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
     },
     "PrivateUser": {
       "title": "PrivateUser",
@@ -74,6 +86,63 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Social photo, video, AI Studio creation, or text post shared on Home and Explore.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["photo", "video", "text"] },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "filmTitle": { "type": "string", "maxLength": 140 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "hasLocalMedia": { "type": "boolean" },
+        "isAiGenerated": { "type": "boolean" },
+        "aiPrompt": { "type": "string", "maxLength": 400 },
+        "tags": { "type": "array" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "sharesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "mediaType",
+        "caption",
+        "hasLocalMedia",
+        "tags",
+        "likesCount",
+        "commentsCount",
+        "sharesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on a community photo/video post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorUid", "text", "createdAt"]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Per-user like marker on a social post.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "postId", "createdAt"]
     },
     "Review": {
       "title": "Review",
@@ -179,8 +248,10 @@
       "properties": {
         "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "type": { "type": "string", "enum": ["like", "comment", "follow"] },
+        "type": { "type": "string", "enum": ["like", "comment", "follow", "message"] },
         "reviewId": { "type": "string", "maxLength": 128 },
+        "postId": { "type": "string", "maxLength": 128 },
+        "videoId": { "type": "string", "maxLength": 128 },
         "message": { "type": "string", "minLength": 1, "maxLength": 240 },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -244,12 +315,62 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "videoId", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1-on-1 conversation metadata between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participants": { "type": "array" },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastSenderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "participants", "lastMessage", "lastSenderUid", "createdAt", "updatedAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Private direct message inside a conversation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "senderUid", "text", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Content or user moderation report reviewed by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["post", "review", "video", "user"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 140 },
+        "targetAuthorUid": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterUid", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/publicProfiles/{uid}": {
       "schema": { "$ref": "#/entities/PublicProfile" },
       "description": "Public cinephile profiles readable without exposing PII."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Platform admin/moderator allowlist."
     },
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/PrivateUser" },
@@ -270,6 +391,18 @@
     "/films/{filmId}": {
       "schema": { "$ref": "#/entities/Film" },
       "description": "Custom community-logged films."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Community photo, video, and AI Studio posts."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments on community posts."
+    },
+    "/posts/{postId}/likes/{likeUid}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Likes synced atomically with post likesCount."
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
@@ -297,7 +430,19 @@
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/NotificationItem" },
-      "description": "Recipient-scoped notifications for likes, comments, and follows."
+      "description": "Recipient-scoped notifications for likes, comments, follows, and messages."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private user conversations scoped strictly to participants."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Private messages within a conversation."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "User-submitted moderation reports for Admin review."
     }
   }
 }

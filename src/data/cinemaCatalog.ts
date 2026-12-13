@@ -9,7 +9,9 @@ import type {
   CinephileProfile,
   Film,
   FilmReview,
+  PostComment,
   ReviewComment,
+  SocialPost,
   VideoComment,
 } from '../types/cinema';
 
@@ -486,4 +488,67 @@ export const CURATED_VIDEO_COMMENTS: Record<string, VideoComment[]> = {
     },
   ],
 };
+
+export const CURATED_POSTS: SocialPost[] = [
+  {
+    id: 'ed_post_1',
+    authorUid: 'editorial_clara',
+    mediaType: 'photo',
+    caption:
+      'Late-night 35mm projection booth check before our Nocturne screening. Nothing beats sapphire neon hitting rain outside the theater doors. #35mm #neonoir #magicblue',
+    filmTitle: 'Nocturne at Platform 9',
+    mediaUrl: posterMidnightStation,
+    posterUrl: posterMidnightStation,
+    hasLocalMedia: false,
+    tags: ['35mm', 'neonoir', 'magicblue'],
+    likesCount: 94,
+    commentsCount: 1,
+    sharesCount: 12,
+    createdAtLabel: '1h ago',
+    createdAtMs: 1765409000000,
+    isEditorial: true,
+  },
+  {
+    id: 'ed_post_2',
+    authorUid: 'editorial_marco',
+    mediaType: 'photo',
+    caption:
+      'Freshly color-graded frame study from the Ligurian coast terrace. Balanced warm highlights with deep cobalt ocean shadows. #cinematography #35mm',
+    filmTitle: 'Salt & Cypress',
+    mediaUrl: posterMediterraneanSummer,
+    posterUrl: posterMediterraneanSummer,
+    hasLocalMedia: false,
+    tags: ['cinematography', '35mm'],
+    likesCount: 78,
+    commentsCount: 1,
+    sharesCount: 9,
+    createdAtLabel: '5h ago',
+    createdAtMs: 1765390000000,
+    isEditorial: true,
+  },
+];
+
+export const CURATED_POST_COMMENTS: Record<string, PostComment[]> = {
+  ed_post_1: [
+    {
+      id: 'ed_pc_1',
+      postId: 'ed_post_1',
+      authorUid: 'editorial_marco',
+      text: 'Those cobalt tones look extraordinary in person.',
+      createdAtLabel: '35m ago',
+      createdAtMs: 1765409500000,
+    },
+  ],
+  ed_post_2: [
+    {
+      id: 'ed_pc_2',
+      postId: 'ed_post_2',
+      authorUid: 'editorial_elena',
+      text: 'Love the contrast between the linen light and the deep sea horizon.',
+      createdAtLabel: '3h ago',
+      createdAtMs: 1765396000000,
+    },
+  ],
+};
+
 

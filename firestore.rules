@@ -31,6 +31,19 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'nirajingole646@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isConversationMember(conversationId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/conversations/$(conversationId))
+        && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+    }
+
     // --- Validation Blueprints ---
     function isValidPublicProfile(data, uid) {
       return data.keys().hasAll([
@@ -40,7 +53,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'displayName', 'username', 'bio', 'location',
           'favoriteDirector', 'favoriteFilms', 'avatarUrl', 'avatarGradient',
-          'followersCount', 'followingCount', 'verified', 'createdAt', 'updatedAt'
+          'followersCount', 'followingCount', 'verified', 'suspended', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == uid && data.uid.size() <= 128
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
@@ -54,8 +67,17 @@ service cloud.firestore {
         && data.followersCount is int && data.followersCount >= 0
         && data.followingCount is int && data.followingCount >= 0
         && data.verified is bool
+        && (!('suspended' in data) || data.suspended is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminEntry(data, uid) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid) && data.uid == uid
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidPrivateUser(data, uid) {
@@ -88,6 +110,51 @@ service cloud.firestore {
         && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'authorUid', 'mediaType', 'caption', 'hasLocalMedia',
+          'tags', 'likesCount', 'commentsCount', 'sharesCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorUid', 'mediaType', 'caption', 'filmTitle', 'mediaUrl', 'posterUrl',
+          'hasLocalMedia', 'isAiGenerated', 'aiPrompt', 'tags',
+          'likesCount', 'commentsCount', 'sharesCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorUid)
+        && data.mediaType in ['photo', 'video', 'text']
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 1200
+        && (!('filmTitle' in data) || (data.filmTitle is string && data.filmTitle.size() <= 140))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500))
+        && (!('posterUrl' in data) || (data.posterUrl is string && data.posterUrl.size() <= 500))
+        && data.hasLocalMedia is bool
+        && (!('isAiGenerated' in data) || data.isAiGenerated is bool)
+        && (!('aiPrompt' in data) || (data.aiPrompt is string && data.aiPrompt.size() <= 400))
+        && data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+        && data.likesCount is int && data.likesCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.sharesCount is int && data.sharesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPostComment(data, postId) {
+      return data.keys().hasAll(['postId', 'authorUid', 'text', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'authorUid', 'text', 'createdAt'])
+        && isValidId(data.postId) && data.postId == postId
+        && isValidId(data.authorUid)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPostLike(data, postId, likeUid) {
+      return data.keys().hasAll(['uid', 'postId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'postId', 'createdAt'])
+        && isValidId(data.uid) && data.uid == likeUid
+        && isValidId(data.postId) && data.postId == postId
+        && data.createdAt is timestamp;
     }
 
     function isValidReview(data) {
@@ -164,13 +231,25 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPublicFollowGraph(data, edgeId) {
+      return data.keys().hasAll(['followerUid', 'targetUid', 'createdAt'])
+        && data.keys().hasOnly(['followerUid', 'targetUid', 'createdAt'])
+        && isValidId(data.followerUid)
+        && isValidId(data.targetUid)
+        && data.followerUid != data.targetUid
+        && edgeId == data.followerUid + '__' + data.targetUid
+        && data.createdAt is timestamp;
+    }
+
     function isValidNotification(data) {
       return data.keys().hasAll(['recipientUid', 'actorUid', 'type', 'message', 'read', 'createdAt'])
-        && data.keys().hasOnly(['recipientUid', 'actorUid', 'type', 'reviewId', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'actorUid', 'type', 'reviewId', 'postId', 'videoId', 'message', 'read', 'createdAt'])
         && isValidId(data.recipientUid)
         && isValidId(data.actorUid)
-        && data.type in ['like', 'comment', 'follow']
+        && data.type in ['like', 'comment', 'follow', 'message']
         && (!('reviewId' in data) || (data.reviewId is string && data.reviewId.size() <= 128))
+        && (!('postId' in data) || (data.postId is string && data.postId.size() <= 128))
+        && (!('videoId' in data) || (data.videoId is string && data.videoId.size() <= 128))
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.read is bool
         && data.createdAt is timestamp;
@@ -221,6 +300,45 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidConversation(data, conversationId) {
+      return data.keys().hasAll(['id', 'participants', 'lastMessage', 'lastSenderUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'participants', 'lastMessage', 'lastSenderUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == conversationId
+        && data.participants is list && data.participants.size() == 2
+        && isValidId(data.participants[0]) && isValidId(data.participants[1])
+        && data.participants[0] != data.participants[1]
+        && data.lastMessage is string && data.lastMessage.size() <= 500
+        && isValidId(data.lastSenderUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectMessage(data, conversationId, messageId) {
+      return data.keys().hasAll(['id', 'conversationId', 'senderUid', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'conversationId', 'senderUid', 'text', 'createdAt'])
+        && isValidId(data.id) && data.id == messageId
+        && isValidId(data.conversationId) && data.conversationId == conversationId
+        && isValidId(data.senderUid)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data, reportId) {
+      return data.keys().hasAll(['id', 'reporterUid', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'reporterUid', 'targetType', 'targetId', 'targetLabel', 'targetAuthorUid', 'reason', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == reportId
+        && isValidId(data.reporterUid)
+        && data.targetType in ['post', 'review', 'video', 'user']
+        && isValidId(data.targetId)
+        && (!('targetLabel' in data) || (data.targetLabel is string && data.targetLabel.size() <= 140))
+        && (!('targetAuthorUid' in data) || (data.targetAuthorUid is string && data.targetAuthorUid.size() <= 128))
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.status in ['open', 'resolved', 'dismissed']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Public Cinephile Profiles (No PII)
@@ -235,6 +353,7 @@ service cloud.firestore {
         && incoming().followersCount == 0
         && incoming().followingCount == 0
         && incoming().verified == false
+        && (!('suspended' in incoming()) || incoming().suspended == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -242,13 +361,19 @@ service cloud.firestore {
         && isValidId(uid)
         && isValidPublicProfile(incoming(), uid)
         && incoming().uid == existing().uid
-        && incoming().verified == existing().verified
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Owner edits profile info
+          // Action: Admin moderates verified or suspended status
           (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['verified', 'suspended', 'updatedAt'])
+          )
+          // Action: Owner edits profile info
+          || (
             isOwner(uid)
+            && incoming().verified == existing().verified
+            && ((!('suspended' in incoming()) && !('suspended' in existing())) || incoming().suspended == existing().suspended)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'username', 'bio', 'location',
               'favoriteDirector', 'favoriteFilms', 'avatarUrl', 'avatarGradient', 'updatedAt'
@@ -257,6 +382,8 @@ service cloud.firestore {
           // Action: Owner follows/unfollows someone (sync followingCount)
           || (
             isOwner(uid)
+            && incoming().verified == existing().verified
+            && ((!('suspended' in incoming()) && !('suspended' in existing())) || incoming().suspended == existing().suspended)
             && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'updatedAt'])
             && (
               incoming().followingCount == existing().followingCount + 1
@@ -266,6 +393,8 @@ service cloud.firestore {
           // Action: Another user follows/unfollows this profile (sync followersCount atomically)
           || (
             request.auth.uid != uid
+            && incoming().verified == existing().verified
+            && ((!('suspended' in incoming()) && !('suspended' in existing())) || incoming().suspended == existing().suspended)
             && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
             && (
               (
@@ -283,7 +412,35 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 1b. Admin Role Registry
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() && request.query.limit <= 50;
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminEntry(incoming(), uid) && incoming().grantedBy == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 1c. Public Follow Graph (for viewing any user's followers/following lists)
+    match /follows/{edgeId} {
+      allow get: if isValidId(edgeId);
+      allow list: if request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(edgeId)
+        && isValidPublicFollowGraph(incoming(), edgeId)
+        && incoming().followerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().targetUid));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(edgeId)
+        && existing().followerUid == request.auth.uid;
     }
 
     // 2. Private User Account (Strict Owner-Only PII) + Subcollections
@@ -390,7 +547,109 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(filmId)
-        && existing().createdByUid == request.auth.uid;
+        && (existing().createdByUid == request.auth.uid || isAdmin());
+    }
+
+    // 3b. Social Photo, Video & AI Studio Posts
+    match /posts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().commentsCount == 0
+        && incoming().sharesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().authorUid == existing().authorUid
+        && incoming().mediaType == existing().mediaType
+        && incoming().hasLocalMedia == existing().hasLocalMedia
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'filmTitle', 'tags', 'updatedAt'])
+          )
+          || (
+            incoming().likesCount == existing().likesCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          )
+          || (
+            incoming().likesCount == existing().likesCount - 1
+            && existing().likesCount > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+            && (
+              incoming().commentsCount == existing().commentsCount + 1
+              || (incoming().commentsCount == existing().commentsCount - 1 && existing().commentsCount > 0)
+            )
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['sharesCount', 'updatedAt'])
+            && incoming().sharesCount == existing().sharesCount + 1
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(postId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId);
+        allow list: if resource.data.postId == postId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(postId) && isValidId(commentId)
+          && isValidPostComment(incoming(), postId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(postId) && isValidId(commentId)
+          && (existing().authorUid == request.auth.uid || isAdmin())
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount - 1;
+      }
+
+      match /likes/{likeUid} {
+        allow get: if isOwner(likeUid) && isValidId(postId) && isValidId(likeUid);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(postId) && isValidId(likeUid)
+          && likeUid == request.auth.uid
+          && isValidPostLike(incoming(), postId, likeUid)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount == get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(postId) && isValidId(likeUid)
+          && likeUid == request.auth.uid
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount == get(/databases/$(database)/documents/posts/$(postId)).data.likesCount - 1;
+      }
     }
 
     // 4. Reviews & Ratings + Subcollections
@@ -450,7 +709,7 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(reviewId)
-        && existing().authorUid == request.auth.uid;
+        && (existing().authorUid == request.auth.uid || isAdmin());
 
       // Comments Subcollection
       match /comments/{commentId} {
@@ -469,7 +728,7 @@ service cloud.firestore {
 
         allow delete: if isVerifiedUser()
           && isValidId(reviewId) && isValidId(commentId)
-          && existing().authorUid == request.auth.uid
+          && (existing().authorUid == request.auth.uid || isAdmin())
           && exists(/databases/$(database)/documents/reviews/$(reviewId))
           && getAfter(/databases/$(database)/documents/reviews/$(reviewId)).data.commentsCount == get(/databases/$(database)/documents/reviews/$(reviewId)).data.commentsCount - 1;
       }
@@ -577,7 +836,7 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(videoId)
-        && existing().authorUid == request.auth.uid;
+        && (existing().authorUid == request.auth.uid || isAdmin());
 
       match /comments/{commentId} {
         allow get: if isValidId(videoId) && isValidId(commentId);
@@ -595,7 +854,7 @@ service cloud.firestore {
 
         allow delete: if isVerifiedUser()
           && isValidId(videoId) && isValidId(commentId)
-          && existing().authorUid == request.auth.uid
+          && (existing().authorUid == request.auth.uid || isAdmin())
           && exists(/databases/$(database)/documents/videos/$(videoId))
           && getAfter(/databases/$(database)/documents/videos/$(videoId)).data.commentsCount == get(/databases/$(database)/documents/videos/$(videoId)).data.commentsCount - 1;
       }
@@ -620,6 +879,83 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/videos/$(videoId))
           && getAfter(/databases/$(database)/documents/videos/$(videoId)).data.likesCount == get(/databases/$(database)/documents/videos/$(videoId)).data.likesCount - 1;
       }
+    }
+
+    // 7. Private Conversations + Messages (Strict Participant-Only Access)
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(conversationId)
+        && isValidConversation(incoming(), conversationId)
+        && request.auth.uid in incoming().participants
+        && incoming().lastSenderUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().participants[0]))
+        && exists(/databases/$(database)/documents/publicProfiles/$(incoming().participants[1]));
+
+      allow update: if isVerifiedUser()
+        && isValidId(conversationId)
+        && request.auth.uid in existing().participants
+        && isValidConversation(incoming(), conversationId)
+        && incoming().id == existing().id
+        && incoming().participants == existing().participants
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastSenderUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderUid', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(conversationId) && isValidId(messageId) && isConversationMember(conversationId);
+        allow list: if isValidId(conversationId) && isConversationMember(conversationId) && resource.data.conversationId == conversationId && request.query.limit <= 100;
+
+        allow create: if isVerifiedUser()
+          && isValidId(conversationId) && isValidId(messageId)
+          && isConversationMember(conversationId)
+          && isValidDirectMessage(incoming(), conversationId, messageId)
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(conversationId) && isValidId(messageId)
+          && isConversationMember(conversationId)
+          && existing().senderUid == request.auth.uid;
+      }
+    }
+
+    // 8. User Reports & Admin Moderation Queue
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || (isSignedIn() && existing().reporterUid == request.auth.uid));
+      allow list: if (isAdmin() || (isSignedIn() && resource.data.reporterUid == request.auth.uid)) && request.query.limit <= 50;
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming(), reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'open'
+        && incoming().status in ['resolved', 'dismissed']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(reportId);
     }
   }
 }

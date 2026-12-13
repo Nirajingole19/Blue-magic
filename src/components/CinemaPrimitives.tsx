@@ -64,6 +64,7 @@ export function Avatar({
     <img
       src={user.avatarUrl}
       alt={user.displayName || 'User'}
+      referrerPolicy="no-referrer"
       className="w-full h-full object-cover"
     />
   ) : (
@@ -221,6 +222,7 @@ export function FilmPosterImage({
     <img
       src={posterUrl}
       alt={title}
+      referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={`object-cover bg-[#050914] ${className}`}
       loading="lazy"
@@ -230,7 +232,7 @@ export function FilmPosterImage({
 
 export function ReviewSkeleton() {
   return (
-    <div className="bg-[#0B1224] border border-[#1C2B4F]/80 rounded-2xl p-4 space-y-4 animate-pulse">
+    <div className="bobble-surface p-4 space-y-4 animate-pulse">
       <div className="flex items-center gap-3">
         <div className="w-11 h-11 rounded-full bg-[#111C38]" />
         <div className="flex-1 space-y-2">

@@ -7,19 +7,26 @@ import {
   CheckCircle2,
   Clapperboard,
   Compass,
+  Droplets,
   Edit3,
   Film as FilmIcon,
+  Flag,
+  Flame,
   Grid,
   Hash,
   Home,
+  Image as ImageIcon,
   List,
   LogIn,
   LogOut,
   MapPin,
+  MessageSquare,
+  Moon,
   PenLine,
   Play,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Upload,
   User,
@@ -27,6 +34,7 @@ import {
   UserPlus,
   Users,
   Video as VideoIcon,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +48,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -50,10 +59,19 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isTransientOfflineError,
+  OperationType,
+} from './firebase';
 import {
   CURATED_COMMENTS,
   CURATED_FILMS,
+  CURATED_POST_COMMENTS,
+  CURATED_POSTS,
   CURATED_PROFILES,
   CURATED_REVIEWS,
   CURATED_VIDEO_COMMENTS,
@@ -64,13 +82,20 @@ import type {
   CinemaVideo,
   CineNotification,
   CinephileProfile,
+  Conversation,
+  DirectMessage,
   Film,
   FilmReview,
+  ModerationReport,
+  PostComment,
   ReviewComment,
+  SocialPost,
+  ThemeMode,
   VideoComment,
   WatchlistEntry,
 } from './types/cinema';
 import {
+  dataUrlToBlob,
   removeLocalVideoBlob,
   saveLocalVideoBlob,
 } from './utils/videoStorage';
@@ -83,8 +108,18 @@ import {
   StarRatingDisplay,
 } from './components/CinemaPrimitives';
 import { ReviewCard } from './components/ReviewCard';
+import { PostCard } from './components/PostCard';
 import { FilmDetailModal } from './components/FilmDetailModal';
 import { VideoReelFeed } from './components/VideoReelFeed';
+import { AiStudioView } from './components/AiStudioView';
+import { MessagesView } from './components/MessagesView';
+import { AdminDashboardView } from './components/AdminDashboardView';
+import {
+  CreateHubModal,
+  FollowersModal,
+  PostDiscussionDrawer,
+  ReportModal,
+} from './components/SocialModals';
 import {
   AuthModal,
   DiscussionDrawer,
@@ -93,6 +128,18 @@ import {
   UploadVideoModal,
   VideoDiscussionDrawer,
 } from './components/Modals';
+
+const ADMIN_BOOTSTRAP_EMAIL = 'nirajingole646@gmail.com';
+
+type AppTab =
+  | 'home'
+  | 'explore'
+  | 'reels'
+  | 'ai-studio'
+  | 'messages'
+  | 'notifications'
+  | 'profile'
+  | 'admin';
 
 function formatRelativeTime(ms: number): string {
   const diff = Math.max(0, Date.now() - ms);
@@ -121,13 +168,32 @@ function makeSlugId(prefix: string, text: string): string {
 }
 
 export default function App() {
+  // Theme state (Bobble default, toggleable to Midnight)
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem('magic_blue_theme') === 'midnight' ? 'midnight' : 'bobble';
+    } catch {
+      return 'bobble';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeMode);
+    try {
+      localStorage.setItem('magic_blue_theme', themeMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [themeMode]);
+
   // Auth & Profile state
   const [authReady, setAuthReady] = useState(false);
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [isAdminDoc, setIsAdminDoc] = useState(false);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [firestoreProfiles, setFirestoreProfiles] = useState<Record<string, CinephileProfile>>({});
 
-  // Catalog, Reviews & Social state
+  // Catalog, Reviews, Posts & Social state
   const [firestoreFilms, setFirestoreFilms] = useState<Film[]>([]);
   const [firestoreReviews, setFirestoreReviews] = useState<FilmReview[]>([]);
   const [editorialReviews, setEditorialReviews] = useState<FilmReview[]>(CURATED_REVIEWS);
@@ -138,6 +204,15 @@ export default function App() {
     editorial_clara: true,
     editorial_kenji: true,
   });
+
+  // Community Posts state
+  const [firestorePosts, setFirestorePosts] = useState<SocialPost[]>([]);
+  const [editorialPosts, setEditorialPosts] = useState<SocialPost[]>(CURATED_POSTS);
+  const [editorialPostComments, setEditorialPostComments] =
+    useState<Record<string, PostComment[]>>(CURATED_POST_COMMENTS);
+  const [editorialPostLikes, setEditorialPostLikes] = useState<Record<string, boolean>>({});
+  const [firestorePostLikes, setFirestorePostLikes] = useState<Record<string, boolean>>({});
+  const [activePostComments, setActivePostComments] = useState<PostComment[]>([]);
 
   // Video Reels state
   const [firestoreVideos, setFirestoreVideos] = useState<CinemaVideo[]>([]);
@@ -156,19 +231,31 @@ export default function App() {
   const [notifications, setNotifications] = useState<CineNotification[]>([]);
   const [activeComments, setActiveComments] = useState<ReviewComment[]>([]);
 
+  // Messages & Admin state
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
+  const [reports, setReports] = useState<ModerationReport[]>([]);
+
   // Navigation & View state
-  const [activeTab, setActiveTab] = useState<'home' | 'reels' | 'search' | 'notifications' | 'profile'>('home');
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [feedMode, setFeedMode] = useState<'following' | 'discover'>('discover');
+  const [feedTypeFilter, setFeedTypeFilter] = useState<'all' | 'posts' | 'reviews'>('all');
   const [viewedProfileUid, setViewedProfileUid] = useState<string>('editorial_clara');
-  const [profileSection, setProfileSection] = useState<'reviews' | 'reels' | 'watchlist' | 'bookmarks'>('reviews');
+  const [profileSection, setProfileSection] = useState<
+    'posts' | 'reviews' | 'reels' | 'watchlist' | 'bookmarks'
+  >('posts');
   const [profileLayout, setProfileLayout] = useState<'grid' | 'list'>('list');
   const [showScrollUp, setShowScrollUp] = useState(false);
 
-  // Search state
+  // Explore / Search state
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchFilter, setSearchFilter] = useState<'all' | 'films' | 'people' | 'reviews'>('all');
+  const [searchFilter, setSearchFilter] = useState<
+    'all' | 'creators' | 'trending' | 'films' | 'reviews'
+  >('all');
 
   // Modals & UI feedback
+  const [isCreateHubOpen, setIsCreateHubOpen] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [isVideoUploadOpen, setIsVideoUploadOpen] = useState(false);
   const [composerInitialFilm, setComposerInitialFilm] = useState<Film | null>(null);
@@ -176,12 +263,24 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [activeFilmId, setActiveFilmId] = useState<string | null>(null);
   const [activeCommentReviewId, setActiveCommentReviewId] = useState<string | null>(null);
+  const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
   const [activeCommentVideoId, setActiveCommentVideoId] = useState<string | null>(null);
+  const [followersModal, setFollowersModal] = useState<{
+    mode: 'followers' | 'following';
+    user: CinephileProfile;
+  } | null>(null);
+  const [followersModalUsers, setFollowersModalUsers] = useState<CinephileProfile[]>([]);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: 'post' | 'review' | 'video' | 'user';
+    targetId: string;
+    targetLabel: string;
+    targetAuthorUid?: string;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Feed loading & pagination
   const [isFeedLoading, setIsFeedLoading] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(6);
+  const [visibleCount, setVisibleCount] = useState(8);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -216,11 +315,17 @@ export default function App() {
 
       if (!user) {
         setNeedsOnboarding(false);
+        setIsAdminDoc(false);
         return;
       }
 
       try {
-        const profileSnap = await getDoc(doc(db, 'publicProfiles', user.uid));
+        const [profileSnap, adminSnap] = await Promise.all([
+          getDoc(doc(db, 'publicProfiles', user.uid)),
+          getDoc(doc(db, 'admins', user.uid)).catch(() => null),
+        ]);
+        setIsAdminDoc(Boolean(adminSnap?.exists()));
+
         if (!profileSnap.exists()) {
           setNeedsOnboarding(true);
           setIsAuthModalOpen(true);
@@ -229,11 +334,23 @@ export default function App() {
           setViewedProfileUid(user.uid);
         }
       } catch (err) {
+        if (isTransientOfflineError(err)) {
+          showToast('Connection paused — retrying cloud sync automatically.');
+          return;
+        }
         handleFirestoreError(err, OperationType.GET, `publicProfiles/${user.uid}`);
       }
     });
     return unsub;
   }, []);
+
+  const isAdmin = useMemo(() => {
+    if (!fbUser) return false;
+    const isBootstrap =
+      Boolean(fbUser.emailVerified) &&
+      (fbUser.email || '').toLowerCase() === ADMIN_BOOTSTRAP_EMAIL;
+    return isBootstrap || isAdminDoc;
+  }, [fbUser, isAdminDoc]);
 
   // --- Public Bounded Firestore Listeners ---
   useEffect(() => {
@@ -257,6 +374,7 @@ export default function App() {
             followersCount: typeof data.followersCount === 'number' ? data.followersCount : 0,
             followingCount: typeof data.followingCount === 'number' ? data.followingCount : 0,
             verified: Boolean(data.verified),
+            suspended: Boolean(data.suspended),
           };
         });
         setFirestoreProfiles(next);
@@ -285,6 +403,42 @@ export default function App() {
         setFirestoreFilms(next);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'films')
+    );
+
+    const postsQuery = query(
+      collection(db, 'posts'),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    const unsubPosts = onSnapshot(
+      postsQuery,
+      (snap) => {
+        const next: SocialPost[] = snap.docs.map((d) => {
+          const data = d.data();
+          const createdMs = tsToMs(data.createdAt);
+          return {
+            id: d.id,
+            authorUid: data.authorUid,
+            mediaType: (data.mediaType || 'photo') as 'photo' | 'video' | 'text',
+            caption: data.caption || '',
+            filmTitle: data.filmTitle || '',
+            mediaUrl: data.mediaUrl || '',
+            posterUrl: data.posterUrl || '',
+            hasLocalMedia: Boolean(data.hasLocalMedia),
+            isAiGenerated: Boolean(data.isAiGenerated),
+            aiPrompt: data.aiPrompt || '',
+            tags: Array.isArray(data.tags) ? data.tags : [],
+            likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
+            commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
+            sharesCount: typeof data.sharesCount === 'number' ? data.sharesCount : 0,
+            createdAtLabel: formatRelativeTime(createdMs),
+            createdAtMs: createdMs,
+            isEditorial: false,
+          };
+        });
+        setFirestorePosts(next);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'posts')
     );
 
     const reviewsQuery = query(
@@ -362,6 +516,7 @@ export default function App() {
     return () => {
       unsubProfiles();
       unsubFilms();
+      unsubPosts();
       unsubReviews();
       unsubVideos();
     };
@@ -377,7 +532,10 @@ export default function App() {
       setFirestoreFollowing({});
       setNotifications([]);
       setFirestoreLikes({});
+      setFirestorePostLikes({});
       setFirestoreVideoLikes({});
+      setConversations([]);
+      setDirectMessages([]);
       return;
     }
 
@@ -456,8 +614,10 @@ export default function App() {
               id: d.id,
               recipientUid: data.recipientUid,
               actorUid: data.actorUid,
-              type: data.type as 'like' | 'comment' | 'follow',
+              type: data.type as 'like' | 'comment' | 'follow' | 'message',
               reviewId: data.reviewId,
+              postId: data.postId,
+              videoId: data.videoId,
               message: data.message,
               read: Boolean(data.read),
               createdAtLabel: formatRelativeTime(ms),
@@ -470,13 +630,119 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
     );
 
+    const convQ = query(
+      collection(db, 'conversations'),
+      where('participants', 'array-contains', uid),
+      limit(50)
+    );
+    const unsubConvs = onSnapshot(
+      convQ,
+      (snap) => {
+        const next: Conversation[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const updatedMs = tsToMs(data.updatedAt);
+            return {
+              id: data.id || d.id,
+              participants: Array.isArray(data.participants) ? data.participants : [],
+              lastMessage: data.lastMessage || '',
+              lastSenderUid: data.lastSenderUid || '',
+              createdAtMs: tsToMs(data.createdAt),
+              updatedAtMs: updatedMs,
+              updatedAtLabel: formatRelativeTime(updatedMs),
+            };
+          })
+          .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+        setConversations(next);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'conversations')
+    );
+
     return () => {
       unsubWatchlist();
       unsubBookmarks();
       unsubFollowing();
       unsubNotif();
+      unsubConvs();
     };
   }, [authReady, uid]);
+
+  // Active Direct Messages Listener
+  useEffect(() => {
+    if (!authReady || !uid || !activeConversationId) {
+      setDirectMessages([]);
+      return;
+    }
+
+    const msgQ = query(
+      collection(db, 'conversations', activeConversationId, 'messages'),
+      where('conversationId', '==', activeConversationId),
+      limit(100)
+    );
+    const unsub = onSnapshot(
+      msgQ,
+      (snap) => {
+        const next: DirectMessage[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const ms = tsToMs(data.createdAt);
+            return {
+              id: data.id || d.id,
+              conversationId: data.conversationId,
+              senderUid: data.senderUid,
+              text: data.text,
+              createdAtLabel: formatRelativeTime(ms),
+              createdAtMs: ms,
+            };
+          })
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        setDirectMessages(next);
+      },
+      (err) =>
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `conversations/${activeConversationId}/messages`
+        )
+    );
+    return unsub;
+  }, [authReady, uid, activeConversationId]);
+
+  // Admin Reports Listener
+  useEffect(() => {
+    if (!authReady || !uid || !isAdmin) {
+      setReports([]);
+      return;
+    }
+    const reportsQ = query(collection(db, 'reports'), limit(50));
+    const unsub = onSnapshot(
+      reportsQ,
+      (snap) => {
+        const next: ModerationReport[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const ms = tsToMs(data.createdAt);
+            return {
+              id: data.id || d.id,
+              reporterUid: data.reporterUid,
+              targetType: data.targetType,
+              targetId: data.targetId,
+              targetLabel: data.targetLabel || '',
+              targetAuthorUid: data.targetAuthorUid || '',
+              reason: data.reason,
+              status: data.status,
+              adminNote: data.adminNote || '',
+              createdAtLabel: formatRelativeTime(ms),
+              createdAtMs: ms,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setReports(next);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
+    );
+    return unsub;
+  }, [authReady, uid, isAdmin]);
 
   // Check per-review likes for signed-in user on visible Firestore reviews
   useEffect(() => {
@@ -495,6 +761,7 @@ export default function App() {
           setFirestoreLikes(Object.fromEntries(checks));
         }
       } catch (err) {
+        if (isTransientOfflineError(err)) return;
         handleFirestoreError(err, OperationType.GET, 'reviews/*/likes');
       }
     };
@@ -504,6 +771,34 @@ export default function App() {
       cancelled = true;
     };
   }, [authReady, uid, firestoreReviews]);
+
+  // Check per-post likes for signed-in user on visible Firestore posts
+  useEffect(() => {
+    if (!authReady || !uid || firestorePosts.length === 0) return;
+    let cancelled = false;
+
+    const checkPostLikes = async () => {
+      try {
+        const checks = await Promise.all(
+          firestorePosts.slice(0, 30).map(async (post) => {
+            const likeSnap = await getDoc(doc(db, 'posts', post.id, 'likes', uid));
+            return [post.id, likeSnap.exists()] as const;
+          })
+        );
+        if (!cancelled) {
+          setFirestorePostLikes(Object.fromEntries(checks));
+        }
+      } catch (err) {
+        if (isTransientOfflineError(err)) return;
+        handleFirestoreError(err, OperationType.GET, 'posts/*/likes');
+      }
+    };
+
+    void checkPostLikes();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, firestorePosts]);
 
   // Check per-video likes for signed-in user on visible Firestore videos
   useEffect(() => {
@@ -522,6 +817,7 @@ export default function App() {
           setFirestoreVideoLikes(Object.fromEntries(checks));
         }
       } catch (err) {
+        if (isTransientOfflineError(err)) return;
         handleFirestoreError(err, OperationType.GET, 'videos/*/likes');
       }
     };
@@ -549,6 +845,12 @@ export default function App() {
     return Array.from(map.values());
   }, [firestoreFilms]);
 
+  const allPosts = useMemo<SocialPost[]>(() => {
+    return [...firestorePosts, ...editorialPosts].sort(
+      (a, b) => b.createdAtMs - a.createdAtMs
+    );
+  }, [firestorePosts, editorialPosts]);
+
   const allReviews = useMemo<FilmReview[]>(() => {
     return [...firestoreReviews, ...editorialReviews].sort(
       (a, b) => b.createdAtMs - a.createdAtMs
@@ -574,6 +876,57 @@ export default function App() {
     });
     return stats;
   }, [allReviews]);
+
+  // Post Discussion Drawer Listener
+  const activeCommentPost = useMemo(
+    () => allPosts.find((p) => p.id === activeCommentPostId) || null,
+    [allPosts, activeCommentPostId]
+  );
+
+  useEffect(() => {
+    if (!activeCommentPost) {
+      setActivePostComments([]);
+      return;
+    }
+
+    if (activeCommentPost.isEditorial) {
+      setActivePostComments(editorialPostComments[activeCommentPost.id] || []);
+      return;
+    }
+
+    const commentsQ = query(
+      collection(db, 'posts', activeCommentPost.id, 'comments'),
+      where('postId', '==', activeCommentPost.id),
+      limit(50)
+    );
+    const unsub = onSnapshot(
+      commentsQ,
+      (snap) => {
+        const next: PostComment[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const ms = tsToMs(data.createdAt);
+            return {
+              id: d.id,
+              postId: data.postId,
+              authorUid: data.authorUid,
+              text: data.text,
+              createdAtLabel: formatRelativeTime(ms),
+              createdAtMs: ms,
+            };
+          })
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        setActivePostComments(next);
+      },
+      (err) =>
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `posts/${activeCommentPost.id}/comments`
+        )
+    );
+    return unsub;
+  }, [activeCommentPost, editorialPostComments]);
 
   // Review Discussion Drawer Listener
   const activeCommentReview = useMemo(
@@ -816,11 +1169,13 @@ export default function App() {
     const alreadyFollowing = Boolean(firestoreFollowing[targetUid]);
     const batch = writeBatch(db);
     const edgeRef = doc(db, 'users', uid, 'following', targetUid);
+    const graphRef = doc(db, 'follows', `${uid}__${targetUid}`);
     const myProfileRef = doc(db, 'publicProfiles', uid);
     const targetProfileRef = doc(db, 'publicProfiles', targetUid);
 
     if (alreadyFollowing) {
       batch.delete(edgeRef);
+      batch.delete(graphRef);
       batch.update(myProfileRef, {
         followingCount: Math.max(0, currentProfile.followingCount - 1),
         updatedAt: serverTimestamp(),
@@ -831,6 +1186,11 @@ export default function App() {
       });
     } else {
       batch.set(edgeRef, {
+        followerUid: uid,
+        targetUid,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(graphRef, {
         followerUid: uid,
         targetUid,
         createdAt: serverTimestamp(),
@@ -848,7 +1208,7 @@ export default function App() {
         recipientUid: targetUid,
         actorUid: uid,
         type: 'follow',
-        message: 'started following your film logs',
+        message: 'started following your profile',
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -863,6 +1223,599 @@ export default function App() {
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${uid}/following/${targetUid}`);
+    }
+  };
+
+  // --- Social Posts (Photo, Text, AI Studio) Mutations ---
+  const handlePublishPhotoPost = async (payload: {
+    file: File | null;
+    imageUrl: string;
+    caption: string;
+    filmTitle: string;
+  }) => {
+    if (!requireSignedInProfile() || !uid) return;
+    if (currentProfile?.suspended) {
+      showToast('Your account is currently suspended');
+      return;
+    }
+
+    const postId = `post_${uid.slice(0, 8)}_${Date.now()}`;
+    const hasLocalMedia = Boolean(payload.file);
+
+    if (payload.file) {
+      await saveLocalVideoBlob(postId, payload.file);
+    }
+
+    const tags = extractHashtags(payload.caption);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'posts', postId), {
+      authorUid: uid,
+      mediaType: 'photo',
+      caption: payload.caption.slice(0, 1200),
+      filmTitle: payload.filmTitle.slice(0, 140),
+      mediaUrl: payload.imageUrl.slice(0, 500),
+      posterUrl: '',
+      hasLocalMedia,
+      isAiGenerated: false,
+      tags,
+      likesCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      setActiveTab('home');
+      setFeedMode('discover');
+      showToast('Photo post published');
+    } catch (err) {
+      if (hasLocalMedia) {
+        await removeLocalVideoBlob(postId);
+      }
+      handleFirestoreError(err, OperationType.WRITE, `posts/${postId}`);
+    }
+  };
+
+  const handleTogglePostLike = async (post: SocialPost) => {
+    if (post.isEditorial) {
+      const nextLiked = !editorialPostLikes[post.id];
+      setEditorialPostLikes((prev) => ({ ...prev, [post.id]: nextLiked }));
+      setEditorialPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? {
+                ...p,
+                likesCount: nextLiked ? p.likesCount + 1 : Math.max(0, p.likesCount - 1),
+              }
+            : p
+        )
+      );
+      return;
+    }
+
+    if (!requireSignedInProfile() || !uid) return;
+    const alreadyLiked = Boolean(firestorePostLikes[post.id]);
+    const batch = writeBatch(db);
+    const likeRef = doc(db, 'posts', post.id, 'likes', uid);
+    const postRef = doc(db, 'posts', post.id);
+
+    if (alreadyLiked) {
+      batch.delete(likeRef);
+      batch.update(postRef, {
+        likesCount: Math.max(0, post.likesCount - 1),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(likeRef, {
+        uid,
+        postId: post.id,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(postRef, {
+        likesCount: post.likesCount + 1,
+        updatedAt: serverTimestamp(),
+      });
+      if (post.authorUid !== uid && !CURATED_PROFILES[post.authorUid]) {
+        const notifRef = doc(db, 'notifications', `notif_plike_${uid}_${Date.now()}`);
+        batch.set(notifRef, {
+          recipientUid: post.authorUid,
+          actorUid: uid,
+          type: 'like',
+          postId: post.id,
+          message: `liked your post${post.filmTitle ? ` about ${post.filmTitle}` : ''}`.slice(0, 240),
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+
+    setFirestorePostLikes((prev) => ({ ...prev, [post.id]: !alreadyLiked }));
+    try {
+      await batch.commit();
+    } catch (err) {
+      setFirestorePostLikes((prev) => ({ ...prev, [post.id]: alreadyLiked }));
+      handleFirestoreError(err, OperationType.WRITE, `posts/${post.id}/likes/${uid}`);
+    }
+  };
+
+  const handleAddPostComment = async (post: SocialPost, text: string) => {
+    if (!requireSignedInProfile() || !uid) return;
+
+    if (post.isEditorial) {
+      const newComment: PostComment = {
+        id: `ed_pc_${Date.now()}`,
+        postId: post.id,
+        authorUid: uid,
+        text,
+        createdAtLabel: 'Just now',
+        createdAtMs: Date.now(),
+      };
+      setEditorialPostComments((prev) => ({
+        ...prev,
+        [post.id]: [...(prev[post.id] || []), newComment],
+      }));
+      setEditorialPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id ? { ...p, commentsCount: p.commentsCount + 1 } : p
+        )
+      );
+      showToast('Comment posted');
+      return;
+    }
+
+    const commentId = `pc_${uid.slice(0, 8)}_${Date.now()}`;
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'posts', post.id, 'comments', commentId), {
+      postId: post.id,
+      authorUid: uid,
+      text: text.slice(0, 600),
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'posts', post.id), {
+      commentsCount: post.commentsCount + 1,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (post.authorUid !== uid && !CURATED_PROFILES[post.authorUid]) {
+      batch.set(doc(db, 'notifications', `notif_pcomm_${uid}_${Date.now()}`), {
+        recipientUid: post.authorUid,
+        actorUid: uid,
+        type: 'comment',
+        postId: post.id,
+        message: `commented on your post`.slice(0, 240),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
+      showToast('Comment posted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `posts/${post.id}/comments/${commentId}`);
+    }
+  };
+
+  const handleDeletePostComment = async (post: SocialPost, commentId: string) => {
+    if (!uid) return;
+
+    if (post.isEditorial) {
+      setEditorialPostComments((prev) => ({
+        ...prev,
+        [post.id]: (prev[post.id] || []).filter((c) => c.id !== commentId),
+      }));
+      setEditorialPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? { ...p, commentsCount: Math.max(0, p.commentsCount - 1) }
+            : p
+        )
+      );
+      showToast('Comment deleted');
+      return;
+    }
+
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'posts', post.id, 'comments', commentId));
+    batch.update(doc(db, 'posts', post.id), {
+      commentsCount: Math.max(0, post.commentsCount - 1),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      showToast('Comment deleted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `posts/${post.id}/comments/${commentId}`);
+    }
+  };
+
+  const handleSharePost = async (post: SocialPost) => {
+    const shareUrl = `${window.location.origin}/?post=${post.id}`;
+    await copyToClipboard(shareUrl);
+    showToast('Post link copied');
+
+    if (post.isEditorial) {
+      setEditorialPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, sharesCount: p.sharesCount + 1 } : p))
+      );
+      return;
+    }
+
+    if (fbUser && !needsOnboarding) {
+      try {
+        await updateDoc(doc(db, 'posts', post.id), {
+          sharesCount: post.sharesCount + 1,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // non-fatal if share count update is skipped
+      }
+    }
+  };
+
+  const handleDeletePost = async (post: SocialPost) => {
+    if (!uid || post.isEditorial) return;
+    try {
+      await deleteDoc(doc(db, 'posts', post.id));
+      if (post.hasLocalMedia) {
+        await removeLocalVideoBlob(post.id);
+      }
+      showToast('Post deleted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `posts/${post.id}`);
+    }
+  };
+
+  // --- AI Studio Community Publishing ---
+  const handleShareAiImageToFeed = async (payload: {
+    dataUrl: string;
+    prompt: string;
+    caption: string;
+    filmTitle?: string;
+  }) => {
+    if (!requireSignedInProfile() || !uid) return;
+    const postId = `aipost_${uid.slice(0, 8)}_${Date.now()}`;
+    const blob = dataUrlToBlob(payload.dataUrl);
+    await saveLocalVideoBlob(postId, blob);
+
+    const tags = extractHashtags(payload.caption);
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'posts', postId), {
+        authorUid: uid,
+        mediaType: 'photo',
+        caption: payload.caption.slice(0, 1200),
+        filmTitle: (payload.filmTitle || 'AI Studio').slice(0, 140),
+        mediaUrl: '',
+        posterUrl: '',
+        hasLocalMedia: true,
+        isAiGenerated: true,
+        aiPrompt: payload.prompt.slice(0, 400),
+        tags,
+        likesCount: 0,
+        commentsCount: 0,
+        sharesCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setActiveTab('home');
+      setFeedMode('discover');
+      showToast('AI image shared to Home feed');
+    } catch (err) {
+      await removeLocalVideoBlob(postId);
+      handleFirestoreError(err, OperationType.WRITE, `posts/${postId}`);
+    }
+  };
+
+  const handleShareAiVideoToReels = async (payload: {
+    dataUrl: string;
+    prompt: string;
+    title: string;
+    caption: string;
+  }) => {
+    if (!requireSignedInProfile() || !uid) return;
+    const ts = Date.now();
+    const videoId = `aivid_${uid.slice(0, 8)}_${ts}`;
+    const postId = `aipost_${uid.slice(0, 8)}_${ts}`;
+    const isDataUrl = payload.dataUrl.startsWith('data:');
+
+    if (isDataUrl) {
+      const blob = dataUrlToBlob(payload.dataUrl);
+      await saveLocalVideoBlob(videoId, blob);
+      await saveLocalVideoBlob(postId, blob);
+    }
+
+    const tags = extractHashtags(payload.caption);
+    const remoteUrl = isDataUrl ? '' : payload.dataUrl.slice(0, 500);
+
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'videos', videoId), {
+        authorUid: uid,
+        title: payload.title.slice(0, 140),
+        filmTitle: 'AI Studio Cinema',
+        director: currentProfile?.displayName || 'AI Director',
+        caption: payload.caption.slice(0, 600),
+        tags,
+        videoUrl: remoteUrl,
+        posterUrl: '',
+        hasLocalBlob: isDataUrl,
+        durationSec: 6,
+        aspectLabel: 'AI Studio Reel',
+        likesCount: 0,
+        commentsCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'posts', postId), {
+        authorUid: uid,
+        mediaType: 'video',
+        caption: payload.caption.slice(0, 1200),
+        filmTitle: payload.title.slice(0, 140),
+        mediaUrl: remoteUrl,
+        posterUrl: '',
+        hasLocalMedia: isDataUrl,
+        isAiGenerated: true,
+        aiPrompt: payload.prompt.slice(0, 400),
+        tags,
+        likesCount: 0,
+        commentsCount: 0,
+        sharesCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setActiveTab('reels');
+      showToast('AI video published to Reels & Feed');
+    } catch (err) {
+      if (isDataUrl) {
+        await removeLocalVideoBlob(videoId);
+        await removeLocalVideoBlob(postId);
+      }
+      handleFirestoreError(err, OperationType.WRITE, `videos/${videoId}`);
+    }
+  };
+
+  // --- Private Conversations & Direct Messages ---
+  const handleStartConversation = async (targetUid: string) => {
+    if (!requireSignedInProfile() || !uid) return;
+    if (targetUid === uid || CURATED_PROFILES[targetUid]) return;
+
+    const convId = [uid, targetUid].sort().join('__');
+    const existing = conversations.find((c) => c.id === convId);
+    if (existing) {
+      setActiveConversationId(convId);
+      setActiveTab('messages');
+      return;
+    }
+
+    try {
+      const convRef = doc(db, 'conversations', convId);
+      const snap = await getDoc(convRef);
+      if (!snap.exists()) {
+        const batch = writeBatch(db);
+        batch.set(convRef, {
+          id: convId,
+          participants: [uid, targetUid].sort(),
+          lastMessage: '',
+          lastSenderUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      }
+      setActiveConversationId(convId);
+      setActiveTab('messages');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
+    }
+  };
+
+  const handleSendDirectMessage = async (conversationId: string, text: string) => {
+    if (!requireSignedInProfile() || !uid) return;
+    const conv = conversations.find((c) => c.id === conversationId);
+    const msgId = `dm_${uid.slice(0, 8)}_${Date.now()}`;
+    const cleanText = text.slice(0, 1000);
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'conversations', conversationId, 'messages', msgId), {
+      id: msgId,
+      conversationId,
+      senderUid: uid,
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'conversations', conversationId), {
+      lastMessage: cleanText.slice(0, 500),
+      lastSenderUid: uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    const recipientUid = conv?.participants.find((p) => p !== uid);
+    if (recipientUid && !CURATED_PROFILES[recipientUid]) {
+      batch.set(doc(db, 'notifications', `notif_dm_${uid}_${Date.now()}`), {
+        recipientUid,
+        actorUid: uid,
+        type: 'message',
+        message: 'sent you a private message',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `conversations/${conversationId}/messages/${msgId}`
+      );
+    }
+  };
+
+  const handleDeleteDirectMessage = async (conversationId: string, messageId: string) => {
+    if (!uid) return;
+    try {
+      await deleteDoc(doc(db, 'conversations', conversationId, 'messages', messageId));
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.DELETE,
+        `conversations/${conversationId}/messages/${messageId}`
+      );
+    }
+  };
+
+  // --- Followers / Following Modal Loader ---
+  const openFollowersModal = async (
+    mode: 'followers' | 'following',
+    targetUser: CinephileProfile
+  ) => {
+    setFollowersModal({ mode, user: targetUser });
+    setFollowersModalUsers([]);
+
+    if (targetUser.isEditorial) {
+      const list = Object.values(allProfiles).filter((p) => {
+        if (p.uid === targetUser.uid) return false;
+        if (mode === 'followers' && p.uid === uid && editorialFollows[targetUser.uid]) {
+          return true;
+        }
+        return p.isEditorial;
+      });
+      setFollowersModalUsers(list);
+      return;
+    }
+
+    try {
+      const field = mode === 'followers' ? 'targetUid' : 'followerUid';
+      const snap = await getDocs(
+        query(collection(db, 'follows'), where(field, '==', targetUser.uid), limit(50))
+      );
+      const uids = snap.docs.map((d) =>
+        mode === 'followers' ? String(d.data().followerUid) : String(d.data().targetUid)
+      );
+      const resolved = uids
+        .map((id) => allProfiles[id])
+        .filter((p): p is CinephileProfile => Boolean(p));
+      setFollowersModalUsers(resolved);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'follows');
+    }
+  };
+
+  // --- Reporting & Admin Moderation ---
+  const openReportDialog = (target: {
+    targetType: 'post' | 'review' | 'video' | 'user';
+    targetId: string;
+    targetLabel: string;
+    targetAuthorUid?: string;
+  }) => {
+    if (!requireSignedInProfile()) return;
+    setReportTarget(target);
+  };
+
+  const handleSubmitReport = async (reason: string) => {
+    if (!requireSignedInProfile() || !uid || !reportTarget) return;
+    const reportId = `rep_${uid.slice(0, 8)}_${Date.now()}`;
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'reports', reportId), {
+        id: reportId,
+        reporterUid: uid,
+        targetType: reportTarget.targetType,
+        targetId: reportTarget.targetId,
+        targetLabel: reportTarget.targetLabel.slice(0, 140),
+        targetAuthorUid: reportTarget.targetAuthorUid || '',
+        reason: reason.slice(0, 300),
+        status: 'open',
+        adminNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      showToast('Report submitted to moderators');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `reports/${reportId}`);
+    }
+  };
+
+  const handleToggleVerifyUser = async (profile: CinephileProfile) => {
+    if (!isAdmin || profile.isEditorial) return;
+    try {
+      await updateDoc(doc(db, 'publicProfiles', profile.uid), {
+        verified: !profile.verified,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        profile.verified
+          ? `Removed verification from @${profile.username}`
+          : `Verified @${profile.username}`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `publicProfiles/${profile.uid}`);
+    }
+  };
+
+  const handleToggleSuspendUser = async (profile: CinephileProfile) => {
+    if (!isAdmin || profile.isEditorial || profile.uid === uid) return;
+    try {
+      await updateDoc(doc(db, 'publicProfiles', profile.uid), {
+        suspended: !profile.suspended,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(
+        profile.suspended
+          ? `Restored @${profile.username}`
+          : `Suspended @${profile.username}`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `publicProfiles/${profile.uid}`);
+    }
+  };
+
+  const handleUpdateReportStatus = async (
+    report: ModerationReport,
+    status: 'resolved' | 'dismissed',
+    note = ''
+  ) => {
+    if (!isAdmin) return;
+    try {
+      await updateDoc(doc(db, 'reports', report.id), {
+        status,
+        adminNote: note.slice(0, 300),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Report marked ${status}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `reports/${report.id}`);
+    }
+  };
+
+  const handleDeleteReportedTarget = async (report: ModerationReport) => {
+    if (!isAdmin) return;
+    try {
+      if (report.targetType === 'post') {
+        await deleteDoc(doc(db, 'posts', report.targetId)).catch(() => undefined);
+        await removeLocalVideoBlob(report.targetId).catch(() => undefined);
+      } else if (report.targetType === 'review') {
+        await deleteDoc(doc(db, 'reviews', report.targetId)).catch(() => undefined);
+      } else if (report.targetType === 'video') {
+        await deleteDoc(doc(db, 'videos', report.targetId)).catch(() => undefined);
+        await removeLocalVideoBlob(report.targetId).catch(() => undefined);
+      }
+      await updateDoc(doc(db, 'reports', report.id), {
+        status: 'resolved',
+        adminNote: 'Content removed by admin',
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Reported content removed & report resolved');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `reports/${report.id}`);
     }
   };
 
@@ -1268,6 +2221,17 @@ export default function App() {
         likesCount: video.likesCount + 1,
         updatedAt: serverTimestamp(),
       });
+      if (video.authorUid !== uid && !CURATED_PROFILES[video.authorUid]) {
+        batch.set(doc(db, 'notifications', `notif_vlike_${uid}_${Date.now()}`), {
+          recipientUid: video.authorUid,
+          actorUid: uid,
+          type: 'like',
+          videoId: video.id,
+          message: `liked your reel "${video.title}"`.slice(0, 240),
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
     }
 
     setFirestoreVideoLikes((prev) => ({ ...prev, [video.id]: !alreadyLiked }));
@@ -1316,6 +2280,17 @@ export default function App() {
       commentsCount: video.commentsCount + 1,
       updatedAt: serverTimestamp(),
     });
+    if (video.authorUid !== uid && !CURATED_PROFILES[video.authorUid]) {
+      batch.set(doc(db, 'notifications', `notif_vcomm_${uid}_${Date.now()}`), {
+        recipientUid: video.authorUid,
+        actorUid: uid,
+        type: 'comment',
+        videoId: video.id,
+        message: `commented on your reel "${video.title}"`.slice(0, 240),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     try {
       await batch.commit();
@@ -1399,45 +2374,81 @@ export default function App() {
     }
   };
 
-  // --- Feed & Infinite Scroll ---
-  const feedReviews = useMemo(() => {
+  // --- Unified Home Feed & Infinite Scroll ---
+  const feedItems = useMemo(() => {
+    type FeedEntry =
+      | { kind: 'post'; id: string; data: SocialPost; score: number; createdAtMs: number }
+      | { kind: 'review'; id: string; data: FilmReview; score: number; createdAtMs: number };
+
+    const postEntries: FeedEntry[] = allPosts
+      .filter((p) => {
+        if (feedMode === 'following') {
+          return (uid !== null && p.authorUid === uid) || isFollowingUid(p.authorUid);
+        }
+        return true;
+      })
+      .map((p) => ({
+        kind: 'post',
+        id: `p_${p.id}`,
+        data: p,
+        score: p.likesCount + p.commentsCount * 3 + p.sharesCount * 2 + (p.isEditorial ? 0 : 40),
+        createdAtMs: p.createdAtMs,
+      }));
+
+    const reviewEntries: FeedEntry[] = allReviews
+      .filter((r) => {
+        if (feedMode === 'following') {
+          return (uid !== null && r.authorUid === uid) || isFollowingUid(r.authorUid);
+        }
+        return true;
+      })
+      .map((r) => ({
+        kind: 'review',
+        id: `r_${r.id}`,
+        data: r,
+        score: r.likesCount + r.commentsCount * 3 + (r.isEditorial ? 0 : 35),
+        createdAtMs: r.createdAtMs,
+      }));
+
+    const combined =
+      feedTypeFilter === 'posts'
+        ? postEntries
+        : feedTypeFilter === 'reviews'
+          ? reviewEntries
+          : [...postEntries, ...reviewEntries];
+
     if (feedMode === 'following') {
-      return allReviews.filter(
-        (r) =>
-          (uid !== null && r.authorUid === uid) ||
-          isFollowingUid(r.authorUid)
-      );
+      return combined.sort((a, b) => b.createdAtMs - a.createdAtMs);
     }
-    return [...allReviews].sort((a, b) => {
-      const scoreA = a.likesCount + a.commentsCount * 3 + (a.isEditorial ? 0 : 25);
-      const scoreB = b.likesCount + b.commentsCount * 3 + (b.isEditorial ? 0 : 25);
-      if (scoreB !== scoreA) return scoreB - scoreA;
+
+    return combined.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
       return b.createdAtMs - a.createdAtMs;
     });
-  }, [allReviews, feedMode, uid, isFollowingUid]);
+  }, [allPosts, allReviews, feedMode, feedTypeFilter, uid, isFollowingUid]);
 
-  const displayedReviews = feedReviews.slice(0, visibleCount);
-  const hasMoreReviews = visibleCount < feedReviews.length;
+  const displayedFeedItems = feedItems.slice(0, visibleCount);
+  const hasMoreFeedItems = visibleCount < feedItems.length;
 
   const switchFeedMode = (nextMode: 'following' | 'discover') => {
     if (nextMode === feedMode) return;
     setFeedMode(nextMode);
-    setVisibleCount(6);
+    setVisibleCount(8);
     setIsFeedLoading(true);
-    setTimeout(() => setIsFeedLoading(false), 260);
+    setTimeout(() => setIsFeedLoading(false), 220);
   };
 
   const handleLoadMore = useCallback(() => {
-    if (isLoadingMore || !hasMoreReviews) return;
+    if (isLoadingMore || !hasMoreFeedItems) return;
     setIsLoadingMore(true);
     setTimeout(() => {
-      setVisibleCount((prev) => prev + 4);
+      setVisibleCount((prev) => prev + 6);
       setIsLoadingMore(false);
-    }, 350);
-  }, [isLoadingMore, hasMoreReviews]);
+    }, 300);
+  }, [isLoadingMore, hasMoreFeedItems]);
 
   useEffect(() => {
-    if (activeTab !== 'home' || !hasMoreReviews) return;
+    if (activeTab !== 'home' || !hasMoreFeedItems) return;
     const node = loadMoreRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
@@ -1448,19 +2459,25 @@ export default function App() {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [activeTab, hasMoreReviews, handleLoadMore]);
+  }, [activeTab, hasMoreFeedItems, handleLoadMore]);
 
   // --- Navigation & Search Helpers ---
   const openProfile = (targetUid: string) => {
     setViewedProfileUid(targetUid);
-    setProfileSection('reviews');
+    const hasPosts = allPosts.some((p) => p.authorUid === targetUid);
+    setProfileSection(hasPosts ? 'posts' : 'reviews');
     setActiveTab('profile');
   };
 
   const openHashtagSearch = (tag: string) => {
     setSearchQuery(`#${tag}`);
-    setSearchFilter('reviews');
-    setActiveTab('search');
+    setSearchFilter('trending');
+    setActiveTab('explore');
+  };
+
+  const openCreateHub = () => {
+    if (!requireSignedInProfile()) return;
+    setIsCreateHubOpen(true);
   };
 
   const openComposerForFilm = (film: Film | null = null) => {
@@ -1488,16 +2505,35 @@ export default function App() {
       );
     });
 
-    const people = Object.values(allProfiles).filter((u) => {
-      if (u.uid === uid) return false;
-      if (!q) return true;
-      return (
-        u.username.toLowerCase().includes(cleanTag) ||
-        u.displayName.toLowerCase().includes(cleanTag) ||
-        (u.favoriteDirector || '').toLowerCase().includes(cleanTag) ||
-        u.bio.toLowerCase().includes(cleanTag)
+    const creators = Object.values(allProfiles)
+      .filter((u) => {
+        if (u.uid === uid) return false;
+        if (!q) return true;
+        return (
+          u.username.toLowerCase().includes(cleanTag) ||
+          u.displayName.toLowerCase().includes(cleanTag) ||
+          (u.favoriteDirector || '').toLowerCase().includes(cleanTag) ||
+          u.bio.toLowerCase().includes(cleanTag)
+        );
+      })
+      .sort((a, b) => b.followersCount - a.followersCount);
+
+    const trendingPosts = allPosts
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.caption.toLowerCase().includes(q) ||
+          (p.filmTitle || '').toLowerCase().includes(q) ||
+          p.tags.some((t) => t.toLowerCase().includes(cleanTag))
+        );
+      })
+      .sort(
+        (a, b) =>
+          b.likesCount +
+          b.commentsCount * 2 +
+          b.sharesCount * 2 -
+          (a.likesCount + a.commentsCount * 2 + a.sharesCount * 2)
       );
-    });
 
     const reviews = allReviews.filter((r) => {
       if (!q) return true;
@@ -1509,12 +2545,16 @@ export default function App() {
       );
     });
 
-    return { films, people, reviews };
-  }, [searchQuery, allFilms, allProfiles, allReviews, uid]);
+    return { films, creators, trendingPosts, reviews };
+  }, [searchQuery, allFilms, allProfiles, allPosts, allReviews, uid]);
 
   // Profile View Data
   const viewedUser = allProfiles[viewedProfileUid] || currentProfile || CURATED_PROFILES.editorial_clara;
   const isViewingOwnProfile = uid !== null && viewedUser.uid === uid;
+  const profilePosts = useMemo(
+    () => allPosts.filter((p) => p.authorUid === viewedUser.uid),
+    [allPosts, viewedUser.uid]
+  );
   const profileReviews = useMemo(
     () => allReviews.filter((r) => r.authorUid === viewedUser.uid),
     [allReviews, viewedUser.uid]
@@ -1547,6 +2587,11 @@ export default function App() {
     [notifications]
   );
 
+  const openReportsCount = useMemo(
+    () => reports.filter((r) => r.status === 'open').length,
+    [reports]
+  );
+
   const suggestedCinephiles = useMemo(
     () =>
       Object.values(allProfiles)
@@ -1556,16 +2601,33 @@ export default function App() {
   );
 
   const navItems: {
-    id: 'home' | 'reels' | 'search' | 'notifications' | 'profile';
+    id: AppTab;
     label: string;
     icon: typeof Home;
     badge?: number;
   }[] = [
-    { id: 'home', label: 'Screening Feed', icon: Home },
-    { id: 'reels', label: 'Video Reels', icon: VideoIcon, badge: allVideos.length },
-    { id: 'search', label: 'Films & Search', icon: Search },
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'explore', label: 'Explore', icon: Compass },
+    { id: 'reels', label: 'Reels', icon: VideoIcon, badge: allVideos.length },
+    { id: 'ai-studio', label: 'AI Studio', icon: Wand2 },
+    {
+      id: 'messages',
+      label: 'Messages',
+      icon: MessageSquare,
+      badge: conversations.length > 0 ? conversations.length : undefined,
+    },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { id: 'profile', label: 'Profile', icon: User },
+    ...(isAdmin
+      ? [
+          {
+            id: 'admin' as AppTab,
+            label: 'Admin',
+            icon: ShieldCheck,
+            badge: openReportsCount > 0 ? openReportsCount : undefined,
+          },
+        ]
+      : []),
   ];
 
   const defaultDisplayName = fbUser?.displayName || 'Cinephile';
@@ -1575,29 +2637,64 @@ export default function App() {
     .slice(0, 24);
 
   return (
-    <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.16),transparent_58%)] text-slate-100 font-sans selection:bg-sky-500/30 selection:text-sky-200">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-[#070D1D]/95 backdrop-blur-xl border-r border-[#1C2B4F] flex-col justify-between p-5 z-30">
-        <div className="space-y-6">
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className="flex items-center gap-3 px-2 group text-left"
-          >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50 group-hover:scale-105 transition-transform">
-              <FilmIcon className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <span className="block font-display text-xl font-bold text-white tracking-tight">
-                Magic Blue
-              </span>
-              <span className="block text-[11px] text-sky-400 font-medium">
-                Cinema & Video Reels
-              </span>
-            </div>
-          </button>
+    <div className="relative min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.20),transparent_60%)] text-slate-100 font-sans selection:bg-sky-500/30 selection:text-sky-200 overflow-x-hidden">
+      {/* Ambient Bobble Floating Orbs */}
+      {themeMode === 'bobble' && activeTab !== 'reels' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+        >
+          <div className="animate-bobble-a absolute -top-24 -left-20 w-96 h-96 rounded-full bg-blue-600/20 blur-3xl" />
+          <div className="animate-bobble-b absolute top-1/3 -right-24 w-[28rem] h-[28rem] rounded-full bg-sky-400/15 blur-3xl" />
+        </div>
+      )}
 
-          <nav className="space-y-1.5" aria-label="Main navigation">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bobble-sidebar border-r border-[#1C2B4F] flex-col justify-between p-4 z-30 overflow-y-auto">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('home')}
+              className="flex items-center gap-2.5 group text-left min-w-0"
+            >
+              <img
+                src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
+                alt="Magic Blue"
+                className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-900/50 group-hover:scale-105 transition-transform shrink-0"
+              />
+              <div className="min-w-0">
+                <span className="block font-display text-lg font-bold text-white tracking-tight truncate">
+                  Magic Blue
+                </span>
+                <span className="block text-[10px] text-sky-400 font-medium truncate">
+                  {themeMode === 'bobble' ? 'Bobble Edition' : 'Midnight Cinema'}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setThemeMode((m) => (m === 'bobble' ? 'midnight' : 'bobble'))
+              }
+              title={
+                themeMode === 'bobble'
+                  ? 'Switch to Midnight Theme'
+                  : 'Switch to Bobble Theme'
+              }
+              aria-label="Toggle theme"
+              className="bobble-btn p-2 bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/50 text-sky-300 shrink-0"
+            >
+              {themeMode === 'bobble' ? (
+                <Droplets className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          <nav className="space-y-1" aria-label="Main navigation">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -1618,22 +2715,24 @@ export default function App() {
                       setActiveTab(item.id);
                     }
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors border ${
+                  className={`bobble-btn w-full flex items-center justify-between px-3.5 py-2.5 text-sm font-semibold border whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-blue-600/20 text-sky-300 border-sky-400/35 shadow-sm shadow-blue-950/50'
-                      : 'text-slate-300 hover:bg-[#0B1224] hover:text-white border-transparent'
+                      ? 'bg-blue-600/25 text-sky-200 border-sky-400/40 shadow-sm shadow-blue-950/50'
+                      : 'text-slate-300 hover:bg-[#0B1224]/80 hover:text-white border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Icon className="w-4 h-4" />
-                    {item.label}
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums ${
                         item.id === 'notifications'
                           ? 'bg-blue-600 text-white'
-                          : 'bg-[#111C38] text-sky-300 border border-[#1C2B4F]'
+                          : item.id === 'admin'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-[#111C38] text-sky-300 border border-[#1C2B4F]'
                       }`}
                     >
                       {item.badge}
@@ -1644,31 +2743,31 @@ export default function App() {
             })}
           </nav>
 
-          <div className="space-y-2.5">
+          <div className="space-y-2 pt-1">
             <button
               type="button"
-              onClick={() => openComposerForFilm(null)}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-900/40 transition-all"
+              onClick={openCreateHub}
+              className="bobble-btn w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-900/40 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              Log & Review Film
+              <span>Create Post</span>
             </button>
 
             <button
               type="button"
               onClick={openVideoUploader}
-              className="w-full py-2.5 px-4 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-sky-300 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              className="bobble-btn w-full py-2 px-4 bg-[#0B1224]/90 hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-sky-300 font-semibold text-xs flex items-center justify-center gap-2 whitespace-nowrap"
             >
-              <Upload className="w-4 h-4" />
-              Upload Video Reel
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload Video Reel</span>
             </button>
           </div>
         </div>
 
         {/* Account Footer */}
-        <div className="pt-4 border-t border-[#1C2B4F]">
+        <div className="pt-3 mt-3 border-t border-[#1C2B4F]">
           {currentProfile ? (
-            <div className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#0B1224] transition-colors">
+            <div className="flex items-center gap-2.5 p-2 rounded-2xl hover:bg-[#0B1224] transition-colors">
               <Avatar
                 user={currentProfile}
                 size="sm"
@@ -1686,7 +2785,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIsAuthModalOpen(true)}
                 title="Account & Sign Out"
-                className="p-2 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-[#111C38] transition-colors"
+                className="p-2 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-[#111C38] transition-colors shrink-0"
                 aria-label="Account options"
               >
                 <LogOut className="w-4 h-4" />
@@ -1696,10 +2795,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className="w-full py-2.5 px-3.5 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-semibold text-white flex items-center justify-center gap-2 transition-colors"
+              className="bobble-btn w-full py-2.5 px-3.5 bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-semibold text-white flex items-center justify-center gap-2"
             >
               <LogIn className="w-4 h-4 text-sky-400" />
-              Sign In with Google
+              <span>Sign In with Google</span>
             </button>
           )}
         </div>
@@ -1707,37 +2806,109 @@ export default function App() {
 
       {/* Mobile Top Header */}
       {activeTab !== 'reels' && (
-        <header className="md:hidden sticky top-0 z-30 bg-[#050914]/90 backdrop-blur-md border-b border-[#1C2B4F] px-4 py-3 flex items-center justify-between gap-2">
+        <header className="md:hidden sticky top-0 z-30 bobble-sidebar border-b border-[#1C2B4F] px-3 py-2.5 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2.5"
+            className="flex items-center gap-2 min-w-0 shrink-0"
           >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow shadow-blue-900/50">
-              <FilmIcon className="w-4 h-4 text-white" />
-            </div>
-            <span className="font-display font-bold text-lg text-white tracking-tight">
+            <img
+              src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
+              alt="Magic Blue"
+              className="w-8 h-8 rounded-xl object-cover shadow shadow-blue-900/50 shrink-0"
+            />
+            <span className="font-display font-bold text-base text-white tracking-tight whitespace-nowrap">
               Magic Blue
             </span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={openVideoUploader}
-              className="px-2.5 py-1.5 rounded-lg bg-blue-600/20 border border-sky-400/35 text-xs font-semibold text-sky-300 hover:bg-blue-600 hover:text-white flex items-center gap-1 transition-colors"
+              onClick={() => setActiveTab('ai-studio')}
+              className={`bobble-btn p-2 border ${
+                activeTab === 'ai-studio'
+                  ? 'bg-blue-600 text-white border-sky-400'
+                  : 'bg-[#0B1224] border-[#1C2B4F] text-sky-300'
+              }`}
+              aria-label="AI Studio"
+              title="AI Studio"
             >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload</span>
+              <Wand2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('messages')}
+              className={`bobble-btn p-2 border ${
+                activeTab === 'messages'
+                  ? 'bg-blue-600 text-white border-sky-400'
+                  : 'bg-[#0B1224] border-[#1C2B4F] text-slate-200'
+              }`}
+              aria-label="Messages"
+              title="Messages"
+            >
+              <MessageSquare className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('notifications')}
+              className={`relative bobble-btn p-2 border ${
+                activeTab === 'notifications'
+                  ? 'bg-blue-600 text-white border-sky-400'
+                  : 'bg-[#0B1224] border-[#1C2B4F] text-slate-200'
+              }`}
+              aria-label="Notifications"
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-sky-400 text-[10px] font-mono font-bold text-slate-950 flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('admin')}
+                className={`bobble-btn p-2 border ${
+                  activeTab === 'admin'
+                    ? 'bg-blue-600 text-white border-sky-400'
+                    : 'bg-[#0B1224] border-[#1C2B4F] text-amber-300'
+                }`}
+                aria-label="Admin Console"
+                title="Admin Console"
+              >
+                <ShieldCheck className="w-4 h-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                setThemeMode((m) => (m === 'bobble' ? 'midnight' : 'bobble'))
+              }
+              className="bobble-btn p-2 bg-[#0B1224] border border-[#1C2B4F] text-sky-300"
+              aria-label="Toggle Bobble theme"
+              title="Toggle theme"
+            >
+              {themeMode === 'bobble' ? (
+                <Droplets className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
             </button>
 
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-[#0B1224] border border-[#1C2B4F] text-xs font-semibold text-slate-200 hover:border-sky-400/50 flex items-center gap-1.5"
+              className="bobble-btn px-2.5 py-1.5 bg-[#0B1224] border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center gap-1 whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5 text-sky-400" />
-              {currentProfile ? `@${currentProfile.username}` : 'Sign In'}
+              <span>{currentProfile ? 'Account' : 'Sign In'}</span>
             </button>
           </div>
         </header>
@@ -1745,7 +2916,7 @@ export default function App() {
 
       {/* Main Container */}
       <div
-        className={`md:pl-64 flex justify-center ${
+        className={`relative z-10 md:pl-64 flex justify-center ${
           activeTab === 'reels'
             ? 'h-[calc(100dvh-61px)] md:h-screen overflow-hidden'
             : 'min-h-screen'
@@ -1763,70 +2934,114 @@ export default function App() {
             className={
               activeTab === 'reels'
                 ? 'flex-1 h-full w-full min-w-0'
-                : 'flex-1 max-w-2xl mx-auto w-full min-w-0'
+                : activeTab === 'messages'
+                  ? 'flex-1 max-w-4xl mx-auto w-full min-w-0'
+                  : 'flex-1 max-w-2xl mx-auto w-full min-w-0'
             }
           >
-            {/* ==================== HOME FEED ==================== */}
+            {/* ==================== HOME FEED (POSTS + REVIEWS) ==================== */}
             {activeTab === 'home' && (
               <div className="space-y-4">
-                <div className="sticky top-[57px] md:top-0 z-20 bg-[#050914]/90 backdrop-blur-md pb-3 pt-1">
-                  <div className="grid grid-cols-2 p-1 bg-[#0B1224] border border-[#1C2B4F] rounded-xl">
+                <div className="sticky top-[53px] md:top-0 z-20 bg-[#050914]/85 backdrop-blur-md pb-3 pt-1 space-y-2">
+                  <div className="grid grid-cols-2 p-1 bobble-surface">
                     <button
                       type="button"
                       onClick={() => switchFeedMode('discover')}
-                      className={`py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
+                      className={`bobble-btn py-2 text-sm font-semibold flex items-center justify-center gap-2 ${
                         feedMode === 'discover'
                           ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
                       <Compass className="w-4 h-4" />
-                      Discover
+                      <span>Discover</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => switchFeedMode('following')}
-                      className={`py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
+                      className={`bobble-btn py-2 text-sm font-semibold flex items-center justify-center gap-2 ${
                         feedMode === 'following'
                           ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
                       <Users className="w-4 h-4" />
-                      Following
+                      <span>Following</span>
                     </button>
+                  </div>
+
+                  {/* Feed Type Filter */}
+                  <div className="flex items-center gap-2">
+                    {(
+                      [
+                        { id: 'all', label: 'All Activity' },
+                        { id: 'posts', label: 'Photos & Clips' },
+                        { id: 'reviews', label: 'Film Reviews' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFeedTypeFilter(f.id)}
+                        className={`bobble-btn px-3 py-1 text-xs font-semibold border whitespace-nowrap ${
+                          feedTypeFilter === f.id
+                            ? 'bg-blue-600/25 text-sky-200 border-sky-400/45'
+                            : 'bg-[#0B1224]/70 text-slate-400 border-[#1C2B4F] hover:text-white'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {/* Quick Dual Action Card (Review + Upload Video) */}
-                <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 shadow-lg shadow-blue-950/25">
-                  <div
-                    onClick={() => openComposerForFilm(null)}
-                    className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer group"
+                {/* Quick Create Card (Photo, Video, Review, AI Studio) */}
+                <div className="bobble-surface p-3.5 space-y-3">
+                  <button
+                    type="button"
+                    onClick={openCreateHub}
+                    className="w-full flex items-center gap-3 text-left group"
                   >
                     <Avatar user={currentProfile} size="sm" />
-                    <span className="text-sm text-slate-400 group-hover:text-slate-200 truncate">
+                    <span className="text-sm text-slate-400 group-hover:text-slate-200 truncate flex-1">
                       {currentProfile
-                        ? `What did you watch tonight, ${currentProfile.displayName.split(' ')[0]}?`
-                        : 'Sign in to log a film review or upload a clip...'}
+                        ? `Share a photo, video reel, or review, ${currentProfile.displayName.split(' ')[0]}...`
+                        : 'Sign in to post photos, reels, AI art, or film reviews...'}
                     </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  </button>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-[#1C2B4F]/70">
                     <button
                       type="button"
-                      onClick={() => openComposerForFilm(null)}
-                      className="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600 text-sky-300 hover:text-white border border-sky-400/30 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                      onClick={openCreateHub}
+                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-sky-300 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
-                      <PenLine className="w-3.5 h-3.5" />
-                      Review
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Photo</span>
                     </button>
                     <button
                       type="button"
                       onClick={openVideoUploader}
-                      className="px-3 py-1.5 rounded-lg bg-[#111C38] hover:bg-blue-600 text-slate-200 hover:text-white border border-[#1C2B4F] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
                       <Upload className="w-3.5 h-3.5 text-sky-400" />
-                      Upload Video
+                      <span>Video</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openComposerForFilm(null)}
+                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <PenLine className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Review</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('ai-studio')}
+                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                      <span>AI Studio</span>
                     </button>
                   </div>
                 </div>
@@ -1837,26 +3052,72 @@ export default function App() {
                     <ReviewSkeleton />
                     <ReviewSkeleton />
                   </div>
-                ) : displayedReviews.length === 0 ? (
-                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-3">
+                ) : displayedFeedItems.length === 0 ? (
+                  <div className="bobble-surface p-10 text-center space-y-3">
                     <Clapperboard className="w-10 h-10 text-sky-400/50 mx-auto" />
                     <h3 className="font-display text-lg font-semibold text-white">
                       Your Following feed is quiet
                     </h3>
                     <p className="text-sm text-slate-400 max-w-xs mx-auto">
-                      Follow film programmers and fellow cinephiles in Discover to see their latest star ratings here.
+                      Follow creators and cinephiles in Explore or Discover to see their posts and film reviews here.
                     </p>
                     <button
                       type="button"
                       onClick={() => switchFeedMode('discover')}
-                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors"
+                      className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm"
                     >
                       Explore Discover
                     </button>
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {displayedReviews.map((review) => {
+                    {displayedFeedItems.map((entry) => {
+                      if (entry.kind === 'post') {
+                        const post = entry.data;
+                        const author = allProfiles[post.authorUid] || {
+                          uid: post.authorUid,
+                          displayName: 'Creator',
+                          username: 'member',
+                          bio: '',
+                          followersCount: 0,
+                          followingCount: 0,
+                          verified: false,
+                        };
+                        const isLiked = post.isEditorial
+                          ? Boolean(editorialPostLikes[post.id])
+                          : Boolean(firestorePostLikes[post.id]);
+
+                        return (
+                          <PostCard
+                            key={entry.id}
+                            post={post}
+                            author={author}
+                            currentUid={uid}
+                            isFollowing={isFollowingUid(author.uid)}
+                            isLiked={isLiked}
+                            onToggleFollow={handleToggleFollow}
+                            onToggleLike={handleTogglePostLike}
+                            onOpenComments={setActiveCommentPostId}
+                            onShare={handleSharePost}
+                            onOpenProfile={openProfile}
+                            onTagClick={openHashtagSearch}
+                            onDeletePost={handleDeletePost}
+                            onReportPost={
+                              !post.isEditorial
+                                ? (p) =>
+                                    openReportDialog({
+                                      targetType: 'post',
+                                      targetId: p.id,
+                                      targetLabel: p.caption.slice(0, 80),
+                                      targetAuthorUid: p.authorUid,
+                                    })
+                                : undefined
+                            }
+                          />
+                        );
+                      }
+
+                      const review = entry.data;
                       const author = allProfiles[review.authorUid] || {
                         uid: review.authorUid,
                         displayName: 'Cinephile',
@@ -1872,7 +3133,7 @@ export default function App() {
 
                       return (
                         <ReviewCard
-                          key={review.id}
+                          key={entry.id}
                           review={review}
                           author={author}
                           currentUid={uid}
@@ -1888,11 +3149,22 @@ export default function App() {
                           onOpenProfile={openProfile}
                           onTagClick={openHashtagSearch}
                           onDeleteReview={handleDeleteReview}
+                          onReportReview={
+                            !review.isEditorial
+                              ? (r) =>
+                                  openReportDialog({
+                                    targetType: 'review',
+                                    targetId: r.id,
+                                    targetLabel: `${r.filmTitle} review`,
+                                    targetAuthorUid: r.authorUid,
+                                  })
+                              : undefined
+                          }
                         />
                       );
                     })}
 
-                    {hasMoreReviews && (
+                    {hasMoreFeedItems && (
                       <div ref={loadMoreRef} className="space-y-4 pt-1">
                         {isLoadingMore ? (
                           <ReviewSkeleton />
@@ -1900,18 +3172,18 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleLoadMore}
-                            className="w-full py-3 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-medium text-sky-400 transition-colors"
+                            className="bobble-btn w-full py-3 bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-medium text-sky-400"
                           >
-                            Load more reviews
+                            Load more posts &amp; reviews
                           </button>
                         )}
                       </div>
                     )}
 
-                    {!hasMoreReviews && displayedReviews.length > 0 && (
+                    {!hasMoreFeedItems && displayedFeedItems.length > 0 && (
                       <div className="text-center py-6 text-xs text-slate-500 flex items-center justify-center gap-2">
                         <Sparkles className="w-3.5 h-3.5 text-sky-400/80" />
-                        <span>End of the reel — you’re all caught up</span>
+                        <span>End of the feed — you’re all caught up</span>
                       </div>
                     )}
                   </div>
@@ -1919,27 +3191,8 @@ export default function App() {
               </div>
             )}
 
-            {/* ==================== VIDEO REELS (SCROLL UP / DOWN) ==================== */}
-            {activeTab === 'reels' && (
-              <VideoReelFeed
-                videos={allVideos}
-                profiles={allProfiles}
-                currentUid={uid}
-                isFollowingUid={isFollowingUid}
-                isLikedVideo={isLikedVideo}
-                onToggleFollow={handleToggleFollow}
-                onToggleLike={handleToggleVideoLike}
-                onOpenComments={setActiveCommentVideoId}
-                onShare={handleShareVideo}
-                onOpenProfile={openProfile}
-                onTagClick={openHashtagSearch}
-                onDeleteVideo={handleDeleteVideo}
-                onOpenUpload={openVideoUploader}
-              />
-            )}
-
-            {/* ==================== FILMS & SEARCH ==================== */}
-            {activeTab === 'search' && (
+            {/* ==================== EXPLORE (CREATORS, TRENDING POSTS & FILMS) ==================== */}
+            {activeTab === 'explore' && (
               <div className="space-y-5">
                 <div className="space-y-3">
                   <div className="relative">
@@ -1948,8 +3201,8 @@ export default function App() {
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search films, directors, @cinephiles, or #tags..."
-                      className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl pl-12 pr-10 py-3.5 text-sm text-white placeholder-slate-500"
+                      placeholder="Explore creators, trending posts, films, or #tags..."
+                      className="w-full bobble-surface focus:border-sky-400 focus:outline-none pl-12 pr-10 py-3.5 text-sm text-white placeholder-slate-500"
                     />
                     {searchQuery && (
                       <button
@@ -1974,9 +3227,9 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setSearchQuery(`#${tag}`);
-                            setSearchFilter('reviews');
+                            setSearchFilter('trending');
                           }}
-                          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                          className={`bobble-btn shrink-0 px-3 py-1.5 text-xs font-medium border ${
                             active
                               ? 'bg-blue-600 text-white border-sky-400 font-semibold'
                               : 'bg-[#0B1224] text-slate-300 border-[#1C2B4F] hover:border-sky-400/50 hover:text-sky-300'
@@ -1990,21 +3243,22 @@ export default function App() {
 
                   {/* Filter Switcher */}
                   <div className="flex flex-wrap gap-2">
-                    {[
-                      { id: 'all', label: 'All' },
-                      { id: 'films', label: `Films (${searchResults.films.length})` },
-                      { id: 'people', label: `Cinephiles (${searchResults.people.length})` },
-                      { id: 'reviews', label: `Reviews (${searchResults.reviews.length})` },
-                    ].map((tab) => (
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'creators', label: `Creators (${searchResults.creators.length})` },
+                        { id: 'trending', label: `Trending (${searchResults.trendingPosts.length})` },
+                        { id: 'films', label: `Films (${searchResults.films.length})` },
+                        { id: 'reviews', label: `Reviews (${searchResults.reviews.length})` },
+                      ] as const
+                    ).map((tab) => (
                       <button
                         key={tab.id}
                         type="button"
-                        onClick={() =>
-                          setSearchFilter(tab.id as 'all' | 'films' | 'people' | 'reviews')
-                        }
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                        onClick={() => setSearchFilter(tab.id)}
+                        className={`bobble-btn px-3.5 py-1.5 text-xs font-semibold border whitespace-nowrap ${
                           searchFilter === tab.id
-                            ? 'bg-blue-600/20 text-sky-300 border-sky-400/40'
+                            ? 'bg-blue-600/25 text-sky-200 border-sky-400/45'
                             : 'bg-[#0B1224] text-slate-400 border-[#1C2B4F] hover:text-white'
                         }`}
                       >
@@ -2014,6 +3268,135 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Discover Creators */}
+                {(searchFilter === 'all' || searchFilter === 'creators') && (
+                  <section className="space-y-2.5">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-sky-400" />
+                        Discover Creators
+                      </h2>
+                    </div>
+                    {searchResults.creators.length === 0 ? (
+                      <p className="text-sm text-slate-500 bobble-surface p-5 text-center">
+                        No creators found matching &quot;{searchQuery}&quot;.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {searchResults.creators.map((u) => {
+                          const following = isFollowingUid(u.uid);
+                          return (
+                            <div
+                              key={u.uid}
+                              className="bobble-surface hover:border-sky-400/40 p-3.5 flex items-center justify-between gap-2.5 transition-colors"
+                            >
+                              <div
+                                onClick={() => openProfile(u.uid)}
+                                className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                              >
+                                <Avatar user={u} size="md" />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="font-semibold text-sm text-white truncate">
+                                      {u.displayName}
+                                    </p>
+                                    {u.verified && (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-400 truncate font-mono">
+                                    @{u.username} · {u.followersCount} followers
+                                  </p>
+                                  <p className="text-xs text-slate-500 truncate mt-0.5">
+                                    {u.bio}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {!u.isEditorial && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartConversation(u.uid)}
+                                    className="bobble-btn p-2 bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] text-sky-300"
+                                    aria-label={`Message ${u.displayName}`}
+                                    title="Send private message"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleFollow(u.uid)}
+                                  className={`bobble-btn px-3 py-1.5 text-xs font-semibold border whitespace-nowrap ${
+                                    following
+                                      ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
+                                      : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
+                                  }`}
+                                >
+                                  {following ? 'Following' : 'Follow'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Trending Posts */}
+                {(searchFilter === 'all' || searchFilter === 'trending') && (
+                  <section className="space-y-3">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans px-1 flex items-center gap-1.5">
+                      <Flame className="w-3.5 h-3.5 text-amber-400" />
+                      Trending Posts
+                    </h2>
+                    {searchResults.trendingPosts.length === 0 ? (
+                      <p className="text-sm text-slate-500 bobble-surface p-5 text-center">
+                        No trending posts matching &quot;{searchQuery}&quot;.
+                      </p>
+                    ) : (
+                      <div className="space-y-4">
+                        {searchResults.trendingPosts.map((post) => {
+                          const author =
+                            allProfiles[post.authorUid] || CURATED_PROFILES.editorial_clara;
+                          const isLiked = post.isEditorial
+                            ? Boolean(editorialPostLikes[post.id])
+                            : Boolean(firestorePostLikes[post.id]);
+                          return (
+                            <PostCard
+                              key={post.id}
+                              post={post}
+                              author={author}
+                              currentUid={uid}
+                              isFollowing={isFollowingUid(author.uid)}
+                              isLiked={isLiked}
+                              onToggleFollow={handleToggleFollow}
+                              onToggleLike={handleTogglePostLike}
+                              onOpenComments={setActiveCommentPostId}
+                              onShare={handleSharePost}
+                              onOpenProfile={openProfile}
+                              onTagClick={openHashtagSearch}
+                              onDeletePost={handleDeletePost}
+                              onReportPost={
+                                !post.isEditorial
+                                  ? (p) =>
+                                      openReportDialog({
+                                        targetType: 'post',
+                                        targetId: p.id,
+                                        targetLabel: p.caption.slice(0, 80),
+                                        targetAuthorUid: p.authorUid,
+                                      })
+                                  : undefined
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {/* Matching Films Grid */}
                 {(searchFilter === 'all' || searchFilter === 'films') && (
                   <section className="space-y-3">
@@ -2021,8 +3404,8 @@ export default function App() {
                       Film Catalog
                     </h2>
                     {searchResults.films.length === 0 ? (
-                      <p className="text-sm text-slate-500 bg-[#0B1224] border border-[#1C2B4F] rounded-xl p-5 text-center">
-                        No films matching "{searchQuery}".
+                      <p className="text-sm text-slate-500 bobble-surface p-5 text-center">
+                        No films matching &quot;{searchQuery}&quot;.
                       </p>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
@@ -2032,7 +3415,7 @@ export default function App() {
                           return (
                             <div
                               key={film.id}
-                              className="bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/40 rounded-xl overflow-hidden flex flex-col group transition-colors"
+                              className="bobble-surface hover:border-sky-400/40 overflow-hidden flex flex-col group transition-colors"
                             >
                               <button
                                 type="button"
@@ -2088,80 +3471,21 @@ export default function App() {
                   </section>
                 )}
 
-                {/* Matching Cinephiles */}
-                {(searchFilter === 'all' || searchFilter === 'people') && (
-                  <section className="space-y-2.5">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans px-1">
-                      Cinephiles
-                    </h2>
-                    {searchResults.people.length === 0 ? (
-                      <p className="text-sm text-slate-500 bg-[#0B1224] border border-[#1C2B4F] rounded-xl p-5 text-center">
-                        No members found matching "{searchQuery}".
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {searchResults.people.map((u) => {
-                          const following = isFollowingUid(u.uid);
-                          return (
-                            <div
-                              key={u.uid}
-                              className="bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/40 rounded-xl p-3.5 flex items-center justify-between gap-3 transition-colors"
-                            >
-                              <div
-                                onClick={() => openProfile(u.uid)}
-                                className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
-                              >
-                                <Avatar user={u} size="md" />
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <p className="font-semibold text-sm text-white truncate">
-                                      {u.displayName}
-                                    </p>
-                                    {u.verified && (
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-slate-400 truncate font-mono">
-                                    @{u.username} · {u.followersCount} followers
-                                  </p>
-                                  <p className="text-xs text-slate-500 truncate mt-0.5">
-                                    {u.bio}
-                                  </p>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleFollow(u.uid)}
-                                className={`shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                                  following
-                                    ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
-                                    : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
-                                }`}
-                              >
-                                {following ? 'Following' : 'Follow'}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                )}
-
                 {/* Matching Reviews */}
                 {(searchFilter === 'all' || searchFilter === 'reviews') && (
                   <section className="space-y-3">
                     <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans px-1">
-                      Matching Reviews
+                      Trending Reviews
                     </h2>
                     {searchResults.reviews.length === 0 ? (
-                      <p className="text-sm text-slate-500 bg-[#0B1224] border border-[#1C2B4F] rounded-xl p-5 text-center">
-                        No reviews found matching "{searchQuery}".
+                      <p className="text-sm text-slate-500 bobble-surface p-5 text-center">
+                        No reviews found matching &quot;{searchQuery}&quot;.
                       </p>
                     ) : (
                       <div className="space-y-4">
                         {searchResults.reviews.map((review) => {
-                          const author = allProfiles[review.authorUid] || CURATED_PROFILES.editorial_clara;
+                          const author =
+                            allProfiles[review.authorUid] || CURATED_PROFILES.editorial_clara;
                           const isLiked = review.isEditorial
                             ? Boolean(editorialLikes[review.id])
                             : Boolean(firestoreLikes[review.id]);
@@ -2183,6 +3507,17 @@ export default function App() {
                               onOpenProfile={openProfile}
                               onTagClick={openHashtagSearch}
                               onDeleteReview={handleDeleteReview}
+                              onReportReview={
+                                !review.isEditorial
+                                  ? (r) =>
+                                      openReportDialog({
+                                        targetType: 'review',
+                                        targetId: r.id,
+                                        targetLabel: `${r.filmTitle} review`,
+                                        targetAuthorUid: r.authorUid,
+                                      })
+                                  : undefined
+                              }
                             />
                           );
                         })}
@@ -2191,6 +3526,50 @@ export default function App() {
                   </section>
                 )}
               </div>
+            )}
+
+            {/* ==================== VIDEO REELS (SCROLL UP / DOWN) ==================== */}
+            {activeTab === 'reels' && (
+              <VideoReelFeed
+                videos={allVideos}
+                profiles={allProfiles}
+                currentUid={uid}
+                isFollowingUid={isFollowingUid}
+                isLikedVideo={isLikedVideo}
+                onToggleFollow={handleToggleFollow}
+                onToggleLike={handleToggleVideoLike}
+                onOpenComments={setActiveCommentVideoId}
+                onShare={handleShareVideo}
+                onOpenProfile={openProfile}
+                onTagClick={openHashtagSearch}
+                onDeleteVideo={handleDeleteVideo}
+                onOpenUpload={openVideoUploader}
+              />
+            )}
+
+            {/* ==================== AI STUDIO ==================== */}
+            {activeTab === 'ai-studio' && (
+              <AiStudioView
+                onShareImageToFeed={handleShareAiImageToFeed}
+                onShareVideoToReels={handleShareAiVideoToReels}
+              />
+            )}
+
+            {/* ==================== MESSAGES ==================== */}
+            {activeTab === 'messages' && (
+              <MessagesView
+                currentUid={uid}
+                profiles={allProfiles}
+                conversations={conversations}
+                activeConversationId={activeConversationId}
+                messages={directMessages}
+                onSelectConversation={setActiveConversationId}
+                onStartConversation={handleStartConversation}
+                onSendMessage={handleSendDirectMessage}
+                onDeleteMessage={handleDeleteDirectMessage}
+                onOpenProfile={openProfile}
+                onRequestAuth={() => setIsAuthModalOpen(true)}
+              />
             )}
 
             {/* ==================== NOTIFICATIONS ==================== */}
@@ -2202,14 +3581,14 @@ export default function App() {
                       Notifications
                     </h1>
                     <p className="text-xs text-slate-400">
-                      Likes, film discussion replies, and new followers
+                      Likes, comments, follows, and direct messages
                     </p>
                   </div>
                   {unreadCount > 0 && (
                     <button
                       type="button"
                       onClick={markAllNotificationsRead}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-sky-300 text-xs font-semibold transition-colors"
+                      className="bobble-btn inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-sky-300 text-xs font-semibold"
                     >
                       <Check className="w-3.5 h-3.5" />
                       Mark all read
@@ -2218,31 +3597,31 @@ export default function App() {
                 </div>
 
                 {!currentProfile ? (
-                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-8 text-center space-y-3">
+                  <div className="bobble-surface p-8 text-center space-y-3">
                     <Bell className="w-9 h-9 text-sky-400/50 mx-auto" />
                     <p className="text-sm text-slate-300">
-                      Sign in with Google to receive live alerts when fellow cinephiles like or reply to your reviews.
+                      Sign in with Google to receive live alerts for likes, comments, follows, and messages.
                     </p>
                     <button
                       type="button"
                       onClick={() => setIsAuthModalOpen(true)}
-                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors"
+                      className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
                     >
                       Sign In
                     </button>
                   </div>
                 ) : notifications.length === 0 ? (
-                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-2">
+                  <div className="bobble-surface p-10 text-center space-y-2">
                     <Bell className="w-9 h-9 text-sky-400/50 mx-auto" />
                     <p className="text-sm font-medium text-slate-300">
                       No notifications yet
                     </p>
                     <p className="text-xs text-slate-500">
-                      Publish a review or upload a video reel to start connecting.
+                      Publish a post, review, or video reel to start connecting.
                     </p>
                   </div>
                 ) : (
-                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl divide-y divide-[#1C2B4F]/80 overflow-hidden">
+                  <div className="bobble-surface divide-y divide-[#1C2B4F]/80 overflow-hidden">
                     {notifications.map((n) => {
                       const actor = allProfiles[n.actorUid] || {
                         uid: n.actorUid,
@@ -2256,6 +3635,12 @@ export default function App() {
                       const reviewRef = n.reviewId
                         ? allReviews.find((r) => r.id === n.reviewId)
                         : null;
+                      const postRef = n.postId
+                        ? allPosts.find((p) => p.id === n.postId)
+                        : null;
+                      const videoRef = n.videoId
+                        ? allVideos.find((v) => v.id === n.videoId)
+                        : null;
 
                       return (
                         <div
@@ -2264,6 +3649,12 @@ export default function App() {
                             void markNotificationRead(n);
                             if (n.type === 'follow') {
                               openProfile(actor.uid);
+                            } else if (n.type === 'message') {
+                              void handleStartConversation(actor.uid);
+                            } else if (postRef) {
+                              setActiveCommentPostId(postRef.id);
+                            } else if (videoRef) {
+                              setActiveCommentVideoId(videoRef.id);
                             } else if (reviewRef) {
                               setActiveCommentReviewId(reviewRef.id);
                             }
@@ -2304,10 +3695,10 @@ export default function App() {
               </div>
             )}
 
-            {/* ==================== PROFILE ==================== */}
+            {/* ==================== PROFILE (FOLLOWERS, FOLLOWING & POSTS) ==================== */}
             {activeTab === 'profile' && (
               <div className="space-y-5">
-                <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl overflow-hidden shadow-xl shadow-blue-950/40">
+                <div className="bobble-surface overflow-hidden">
                   <div className="h-24 bg-gradient-to-r from-blue-900/80 via-[#111C38] to-sky-900/50 border-b border-[#1C2B4F]" />
                   <div className="px-5 pb-5">
                     <div className="flex items-end justify-between -mt-10 mb-3.5 gap-3">
@@ -2316,38 +3707,68 @@ export default function App() {
                         size="lg"
                         className="ring-4 ring-[#0B1224]"
                       />
-                      <div className="flex items-center gap-2 pb-1">
+                      <div className="flex items-center gap-2 pb-1 flex-wrap justify-end">
                         {isViewingOwnProfile ? (
                           <button
                             type="button"
                             onClick={() => setIsEditProfileOpen(true)}
-                            className="px-4 py-2 rounded-xl bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                            className="bobble-btn px-4 py-2 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5"
                           >
                             <Edit3 className="w-3.5 h-3.5 text-sky-400" />
                             Edit Profile
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleFollow(viewedUser.uid)}
-                            className={`px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 border transition-colors ${
-                              isFollowingUid(viewedUser.uid)
-                                ? 'bg-[#111C38] text-slate-200 hover:bg-[#16254A] border-[#1C2B4F]'
-                                : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
-                            }`}
-                          >
-                            {isFollowingUid(viewedUser.uid) ? (
-                              <>
-                                <UserCheck className="w-4 h-4" />
-                                Following
-                              </>
-                            ) : (
-                              <>
-                                <UserPlus className="w-4 h-4" />
-                                Follow
-                              </>
+                          <>
+                            {!viewedUser.isEditorial && (
+                              <button
+                                type="button"
+                                onClick={() => handleStartConversation(viewedUser.uid)}
+                                className="bobble-btn px-3.5 py-2 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs sm:text-sm font-semibold text-sky-300 inline-flex items-center gap-1.5"
+                              >
+                                <MessageSquare className="w-4 h-4" />
+                                Message
+                              </button>
                             )}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFollow(viewedUser.uid)}
+                              className={`bobble-btn px-4 py-2 text-sm font-semibold inline-flex items-center gap-1.5 border ${
+                                isFollowingUid(viewedUser.uid)
+                                  ? 'bg-[#111C38] text-slate-200 hover:bg-[#16254A] border-[#1C2B4F]'
+                                  : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
+                              }`}
+                            >
+                              {isFollowingUid(viewedUser.uid) ? (
+                                <>
+                                  <UserCheck className="w-4 h-4" />
+                                  Following
+                                </>
+                              ) : (
+                                <>
+                                  <UserPlus className="w-4 h-4" />
+                                  Follow
+                                </>
+                              )}
+                            </button>
+                            {!viewedUser.isEditorial && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openReportDialog({
+                                    targetType: 'user',
+                                    targetId: viewedUser.uid,
+                                    targetLabel: `@${viewedUser.username}`,
+                                    targetAuthorUid: viewedUser.uid,
+                                  })
+                                }
+                                className="bobble-btn p-2 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-slate-400 hover:text-amber-300"
+                                aria-label="Report user"
+                                title="Report user"
+                              >
+                                <Flag className="w-4 h-4" />
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -2359,6 +3780,11 @@ export default function App() {
                         </h1>
                         {viewedUser.verified && (
                           <CheckCircle2 className="w-4 h-4 text-sky-400" />
+                        )}
+                        {viewedUser.suspended && (
+                          <span className="text-xs font-semibold text-red-400">
+                            · Suspended
+                          </span>
                         )}
                       </div>
                       <p className="font-mono text-xs text-slate-400">
@@ -2397,41 +3823,68 @@ export default function App() {
                     )}
 
                     <div className="grid grid-cols-4 gap-2 mt-5 pt-4 border-t border-[#1C2B4F]/80 text-center">
-                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
+                      <button
+                        type="button"
+                        onClick={() => setProfileSection('posts')}
+                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                      >
                         <p className="font-mono text-base font-bold text-white tabular-nums">
-                          {profileReviews.length}
+                          {profilePosts.length + profileReviews.length}
                         </p>
-                        <p className="text-[11px] text-slate-400">Reviews</p>
-                      </div>
-                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
+                        <p className="text-[11px] text-slate-400">Posts</p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProfileSection('reels')}
+                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                      >
                         <p className="font-mono text-base font-bold text-white tabular-nums">
                           {profileVideos.length}
                         </p>
                         <p className="text-[11px] text-slate-400">Reels</p>
-                      </div>
-                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openFollowersModal('followers', viewedUser)}
+                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                      >
                         <p className="font-mono text-base font-bold text-white tabular-nums">
                           {viewedUser.followersCount.toLocaleString()}
                         </p>
                         <p className="text-[11px] text-slate-400">Followers</p>
-                      </div>
-                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openFollowersModal('following', viewedUser)}
+                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                      >
                         <p className="font-mono text-base font-bold text-white tabular-nums">
                           {viewedUser.followingCount}
                         </p>
                         <p className="text-[11px] text-slate-400">Following</p>
-                      </div>
+                      </button>
                     </div>
                   </div>
                 </div>
 
                 {/* Section Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1 bg-[#0B1224] border border-[#1C2B4F] p-1 rounded-xl">
+                  <div className="flex flex-wrap items-center gap-1 bobble-surface p-1">
+                    <button
+                      type="button"
+                      onClick={() => setProfileSection('posts')}
+                      className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
+                        profileSection === 'posts'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Posts ({profilePosts.length})
+                    </button>
                     <button
                       type="button"
                       onClick={() => setProfileSection('reviews')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                         profileSection === 'reviews'
                           ? 'bg-blue-600 text-white'
                           : 'text-slate-400 hover:text-white'
@@ -2442,7 +3895,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setProfileSection('reels')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                         profileSection === 'reels'
                           ? 'bg-blue-600 text-white'
                           : 'text-slate-400 hover:text-white'
@@ -2455,7 +3908,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setProfileSection('watchlist')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                             profileSection === 'watchlist'
                               ? 'bg-blue-600 text-white'
                               : 'text-slate-400 hover:text-white'
@@ -2466,7 +3919,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setProfileSection('bookmarks')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+                          className={`bobble-btn px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 ${
                             profileSection === 'bookmarks'
                               ? 'bg-blue-600 text-white'
                               : 'text-slate-400 hover:text-white'
@@ -2479,8 +3932,8 @@ export default function App() {
                     )}
                   </div>
 
-                  {profileSection !== 'watchlist' && profileSection !== 'reels' && (
-                    <div className="flex items-center gap-1 bg-[#0B1224] border border-[#1C2B4F] p-1 rounded-xl">
+                  {(profileSection === 'reviews' || profileSection === 'bookmarks') && (
+                    <div className="flex items-center gap-1 bobble-surface p-1">
                       <button
                         type="button"
                         onClick={() => setProfileLayout('grid')}
@@ -2510,9 +3963,64 @@ export default function App() {
                 </div>
 
                 {/* Profile Content */}
-                {profileSection === 'reels' ? (
+                {profileSection === 'posts' ? (
+                  profilePosts.length === 0 ? (
+                    <div className="bobble-surface p-10 text-center space-y-3">
+                      <ImageIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
+                      <p className="text-sm font-medium text-slate-300">
+                        No photo or studio posts yet
+                      </p>
+                      {isViewingOwnProfile && (
+                        <button
+                          type="button"
+                          onClick={openCreateHub}
+                          className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                        >
+                          Create Photo Post
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {profilePosts.map((post) => {
+                        const author = allProfiles[post.authorUid] || viewedUser;
+                        const isLiked = post.isEditorial
+                          ? Boolean(editorialPostLikes[post.id])
+                          : Boolean(firestorePostLikes[post.id]);
+                        return (
+                          <PostCard
+                            key={post.id}
+                            post={post}
+                            author={author}
+                            currentUid={uid}
+                            isFollowing={isFollowingUid(author.uid)}
+                            isLiked={isLiked}
+                            onToggleFollow={handleToggleFollow}
+                            onToggleLike={handleTogglePostLike}
+                            onOpenComments={setActiveCommentPostId}
+                            onShare={handleSharePost}
+                            onOpenProfile={openProfile}
+                            onTagClick={openHashtagSearch}
+                            onDeletePost={handleDeletePost}
+                            onReportPost={
+                              !post.isEditorial
+                                ? (p) =>
+                                    openReportDialog({
+                                      targetType: 'post',
+                                      targetId: p.id,
+                                      targetLabel: p.caption.slice(0, 80),
+                                      targetAuthorUid: p.authorUid,
+                                    })
+                                : undefined
+                            }
+                          />
+                        );
+                      })}
+                    </div>
+                  )
+                ) : profileSection === 'reels' ? (
                   profileVideos.length === 0 ? (
-                    <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-3">
+                    <div className="bobble-surface p-10 text-center space-y-3">
                       <VideoIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
                       <p className="text-sm font-medium text-slate-300">
                         No video reels uploaded yet
@@ -2521,7 +4029,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={openVideoUploader}
-                          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                          className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
                         >
                           Upload Video Reel
                         </button>
@@ -2534,13 +4042,14 @@ export default function App() {
                           key={vid.id}
                           type="button"
                           onClick={() => setActiveTab('reels')}
-                          className="group bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/50 rounded-xl overflow-hidden text-left transition-colors"
+                          className="group bobble-surface hover:border-sky-400/50 overflow-hidden text-left transition-colors"
                         >
                           <div className="relative aspect-video bg-[#050914] overflow-hidden">
                             {vid.posterUrl ? (
                               <img
                                 src={vid.posterUrl}
                                 alt={vid.title}
+                                referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                               />
                             ) : (
@@ -2568,13 +4077,13 @@ export default function App() {
                   )
                 ) : isViewingOwnProfile && profileSection === 'watchlist' ? (
                   watchlistEntries.length === 0 ? (
-                    <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-2">
+                    <div className="bobble-surface p-10 text-center space-y-2">
                       <FilmIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
                       <p className="text-sm font-medium text-slate-300">
                         Your watchlist is empty
                       </p>
                       <p className="text-xs text-slate-500">
-                        Browse Films & Search to queue movies you want to catch next.
+                        Browse Explore to queue movies you want to watch next.
                       </p>
                     </div>
                   ) : (
@@ -2593,7 +4102,7 @@ export default function App() {
                         return (
                           <div
                             key={item.filmId}
-                            className="bg-[#0B1224] border border-[#1C2B4F] rounded-xl overflow-hidden flex flex-col"
+                            className="bobble-surface overflow-hidden flex flex-col"
                           >
                             <button
                               type="button"
@@ -2629,7 +4138,7 @@ export default function App() {
                     </div>
                   )
                 ) : activeProfileReviews.length === 0 ? (
-                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-2">
+                  <div className="bobble-surface p-10 text-center space-y-2">
                     <Bookmark className="w-8 h-8 text-sky-400/50 mx-auto" />
                     <p className="text-sm font-medium text-slate-300">
                       {profileSection === 'bookmarks'
@@ -2644,7 +4153,7 @@ export default function App() {
                         key={review.id}
                         type="button"
                         onClick={() => setActiveCommentReviewId(review.id)}
-                        className="group relative aspect-[3/4] rounded-xl overflow-hidden bg-[#0B1224] border border-[#1C2B4F] text-left focus:outline-none focus:ring-2 focus:ring-sky-400"
+                        className="group relative aspect-[3/4] rounded-2xl overflow-hidden bg-[#0B1224] border border-[#1C2B4F] text-left focus:outline-none focus:ring-2 focus:ring-sky-400"
                       >
                         <FilmPosterImage
                           posterUrl={review.posterUrl}
@@ -2687,6 +4196,17 @@ export default function App() {
                           onOpenProfile={openProfile}
                           onTagClick={openHashtagSearch}
                           onDeleteReview={handleDeleteReview}
+                          onReportReview={
+                            !review.isEditorial
+                              ? (r) =>
+                                  openReportDialog({
+                                    targetType: 'review',
+                                    targetId: r.id,
+                                    targetLabel: `${r.filmTitle} review`,
+                                    targetAuthorUid: r.authorUid,
+                                  })
+                              : undefined
+                          }
                         />
                       );
                     })}
@@ -2694,191 +4214,212 @@ export default function App() {
                 )}
               </div>
             )}
+
+            {/* ==================== ADMIN CONSOLE ==================== */}
+            {activeTab === 'admin' && (
+              <AdminDashboardView
+                isAdmin={isAdmin}
+                currentUid={uid}
+                profiles={Object.values(allProfiles)}
+                posts={allPosts}
+                reviews={allReviews}
+                videos={allVideos}
+                reports={reports}
+                onToggleVerifyUser={handleToggleVerifyUser}
+                onToggleSuspendUser={handleToggleSuspendUser}
+                onDeletePost={handleDeletePost}
+                onDeleteReview={handleDeleteReview}
+                onDeleteVideo={handleDeleteVideo}
+                onUpdateReportStatus={handleUpdateReportStatus}
+                onDeleteReportedTarget={handleDeleteReportedTarget}
+                onRequestAuth={() => setIsAuthModalOpen(true)}
+              />
+            )}
           </main>
 
           {/* Desktop Right Rail */}
-          {activeTab !== 'reels' && (
-          <aside className="hidden xl:block w-80 shrink-0 space-y-5">
-            <div className="sticky top-6 space-y-5">
-              {/* Video Reels Spotlight */}
-              <div className="bg-gradient-to-br from-[#0B1224] to-[#111C38] border border-[#1C2B4F] rounded-2xl p-4 space-y-3 shadow-lg shadow-blue-950/30">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <VideoIcon className="w-4 h-4 text-sky-400" />
-                    <h3 className="font-display text-base font-semibold text-white">
-                      Magic Blue Reels
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('reels')}
-                    className="text-xs text-sky-400 hover:text-sky-300 font-medium"
-                  >
-                    Watch reels
-                  </button>
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Scroll vertically through scene studies, 35mm restorations, and community video clips.
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('reels')}
-                    className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
-                  >
-                    Open Reel Feed
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openVideoUploader}
-                    className="py-2 px-3 rounded-xl bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-sky-300 text-xs font-semibold transition-colors"
-                  >
-                    Upload
-                  </button>
-                </div>
-              </div>
-
-              {/* Featured Screenings */}
-              <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-4 space-y-3.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-base font-semibold text-white">
-                    Curated Program
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchFilter('films');
-                      setSearchQuery('');
-                      setActiveTab('search');
-                    }}
-                    className="text-xs text-sky-400 hover:text-sky-300 font-medium"
-                  >
-                    All films
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {allFilms.slice(0, 3).map((film) => {
-                    const stat = filmStatsMap[film.id];
-                    return (
-                      <button
-                        key={film.id}
-                        type="button"
-                        onClick={() => setActiveFilmId(film.id)}
-                        className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#050914]/80 transition-colors text-left group"
-                      >
-                        <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-[#1C2B4F] shrink-0">
-                          <FilmPosterImage
-                            posterUrl={film.posterUrl}
-                            title={film.title}
-                            className="w-full h-full"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-display text-sm font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
-                            {film.title}
-                          </p>
-                          <p className="text-[11px] text-slate-400 truncate">
-                            <span className="font-mono">{film.year}</span> · {film.director}
-                          </p>
-                          {stat && (
-                            <p className="font-mono text-[11px] text-amber-400 mt-0.5 tabular-nums">
-                              ★ {stat.avg.toFixed(1)} · {stat.count} reviews
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Trending Film Tags */}
-              <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Hash className="w-4 h-4 text-sky-400" />
-                  <h3 className="text-sm font-bold text-white">Trending Topics</h3>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {TRENDING_FILM_TAGS.map((tag) => (
+          {activeTab !== 'reels' && activeTab !== 'messages' && (
+            <aside className="hidden xl:block w-80 shrink-0 space-y-5">
+              <div className="sticky top-6 space-y-5">
+                {/* AI Studio & Reels Spotlight */}
+                <div className="bobble-surface p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-sky-400" />
+                      <h3 className="font-display text-base font-semibold text-white">
+                        AI Studio &amp; Reels
+                      </h3>
+                    </div>
                     <button
-                      key={tag}
                       type="button"
-                      onClick={() => openHashtagSearch(tag)}
-                      className="px-2.5 py-1 rounded-lg bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] hover:border-sky-400/40 text-xs text-slate-300 hover:text-sky-300 transition-colors"
+                      onClick={() => setActiveTab('reels')}
+                      className="text-xs text-sky-400 hover:text-sky-300 font-medium"
                     >
-                      #{tag}
+                      Watch reels
                     </button>
-                  ))}
+                  </div>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Generate visuals and short clips in AI Studio, or swipe vertically through community Video Reels.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('ai-studio')}
+                      className="bobble-btn flex-1 py-2 px-3 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-semibold"
+                    >
+                      Open AI Studio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('reels')}
+                      className="bobble-btn py-2 px-3 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-sky-300 text-xs font-semibold"
+                    >
+                      Reels
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              {/* Featured Cinephiles */}
-              <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-4 space-y-3.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white">Cinephiles to Follow</h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchFilter('people');
-                      setSearchQuery('');
-                      setActiveTab('search');
-                    }}
-                    className="text-xs text-sky-400 hover:text-sky-300 font-medium"
-                  >
-                    See all
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {suggestedCinephiles.map((u) => {
-                    const following = isFollowingUid(u.uid);
-                    return (
-                      <div
-                        key={u.uid}
-                        className="flex items-center justify-between gap-2.5"
-                      >
-                        <div
-                          onClick={() => openProfile(u.uid)}
-                          className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
-                        >
-                          <Avatar user={u} size="sm" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
-                              {u.displayName}
-                            </p>
-                            <p className="font-mono text-[11px] text-slate-400 truncate">
-                              @{u.username}
-                            </p>
-                          </div>
-                        </div>
+                {/* Featured Screenings */}
+                <div className="bobble-surface p-4 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display text-base font-semibold text-white">
+                      Curated Program
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchFilter('films');
+                        setSearchQuery('');
+                        setActiveTab('explore');
+                      }}
+                      className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+                    >
+                      Explore all
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {allFilms.slice(0, 3).map((film) => {
+                      const stat = filmStatsMap[film.id];
+                      return (
                         <button
+                          key={film.id}
                           type="button"
-                          onClick={() => handleToggleFollow(u.uid)}
-                          className={`shrink-0 px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                            following
-                              ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
-                              : 'bg-blue-600/20 text-sky-300 hover:bg-blue-600 hover:text-white border-sky-400/35'
-                          }`}
+                          onClick={() => setActiveFilmId(film.id)}
+                          className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#050914]/80 transition-colors text-left group"
                         >
-                          {following ? 'Following' : 'Follow'}
+                          <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-[#1C2B4F] shrink-0">
+                            <FilmPosterImage
+                              posterUrl={film.posterUrl}
+                              title={film.title}
+                              className="w-full h-full"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-display text-sm font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
+                              {film.title}
+                            </p>
+                            <p className="text-[11px] text-slate-400 truncate">
+                              <span className="font-mono">{film.year}</span> · {film.director}
+                            </p>
+                            {stat && (
+                              <p className="font-mono text-[11px] text-amber-400 mt-0.5 tabular-nums">
+                                ★ {stat.avg.toFixed(1)} · {stat.count} reviews
+                              </p>
+                            )}
+                          </div>
                         </button>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Trending Topics */}
+                <div className="bobble-surface p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Hash className="w-4 h-4 text-sky-400" />
+                    <h3 className="text-sm font-bold text-white">Trending Topics</h3>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TRENDING_FILM_TAGS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => openHashtagSearch(tag)}
+                        className="bobble-btn px-2.5 py-1 bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] hover:border-sky-400/40 text-xs text-slate-300 hover:text-sky-300"
+                      >
+                        #{tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Creators to Follow */}
+                <div className="bobble-surface p-4 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-white">Creators to Follow</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchFilter('creators');
+                        setSearchQuery('');
+                        setActiveTab('explore');
+                      }}
+                      className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+                    >
+                      See all
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    {suggestedCinephiles.map((u) => {
+                      const following = isFollowingUid(u.uid);
+                      return (
+                        <div
+                          key={u.uid}
+                          className="flex items-center justify-between gap-2.5"
+                        >
+                          <div
+                            onClick={() => openProfile(u.uid)}
+                            className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
+                          >
+                            <Avatar user={u} size="sm" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
+                                {u.displayName}
+                              </p>
+                              <p className="font-mono text-[11px] text-slate-400 truncate">
+                                @{u.username}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFollow(u.uid)}
+                            className={`bobble-btn shrink-0 px-3 py-1 text-[11px] font-semibold border ${
+                              following
+                                ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
+                                : 'bg-blue-600/20 text-sky-300 hover:bg-blue-600 hover:text-white border-sky-400/35'
+                            }`}
+                          >
+                            {following ? 'Following' : 'Follow'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
-          </aside>
+            </aside>
           )}
         </div>
       </div>
 
-      {/* Floating Scroll-Up Button on Feed / Search / Profile */}
-      {showScrollUp && activeTab !== 'reels' && (
+      {/* Floating Scroll-Up Button on Feed / Explore / Profile */}
+      {showScrollUp && activeTab !== 'reels' && activeTab !== 'messages' && (
         <button
           type="button"
           onClick={scrollToPageTop}
-          className="fixed bottom-20 md:bottom-8 right-5 z-30 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-semibold shadow-xl shadow-blue-950/60 border border-sky-300/30 flex items-center gap-1.5 transition-all"
+          className="bobble-btn fixed bottom-20 md:bottom-8 right-5 z-30 px-3.5 py-2.5 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-semibold shadow-xl shadow-blue-950/60 border border-sky-300/30 flex items-center gap-1.5"
           aria-label="Scroll back to top"
         >
           <ArrowUp className="w-4 h-4" />
@@ -2888,7 +4429,7 @@ export default function App() {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#050914]/95 backdrop-blur-md border-t border-[#1C2B4F] px-2 py-1.5"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bobble-sidebar border-t border-[#1C2B4F] px-2 py-1.5"
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 items-center max-w-md mx-auto">
@@ -2900,7 +4441,29 @@ export default function App() {
             }`}
           >
             <Home className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium">Feed</span>
+            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Home</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('explore')}
+            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'explore' ? 'text-sky-400' : 'text-slate-400'
+            }`}
+          >
+            <Compass className="w-5 h-5" />
+            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Explore</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openCreateHub}
+            className="flex flex-col items-center py-1 rounded-xl text-white"
+            aria-label="Create post or upload"
+          >
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50">
+              <Plus className="w-5 h-5" />
+            </div>
           </button>
 
           <button
@@ -2911,29 +4474,7 @@ export default function App() {
             }`}
           >
             <VideoIcon className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium">Reels</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openComposerForFilm(null)}
-            className="flex flex-col items-center py-1 rounded-xl text-white"
-            aria-label="Log film review"
-          >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50">
-              <Plus className="w-5 h-5" />
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('search')}
-            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'search' ? 'text-sky-400' : 'text-slate-400'
-            }`}
-          >
-            <Search className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium">Films</span>
+            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Reels</span>
           </button>
 
           <button
@@ -2952,12 +4493,23 @@ export default function App() {
             }`}
           >
             <User className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium">Profile</span>
+            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Profile</span>
           </button>
         </div>
       </nav>
 
       {/* Modals & Drawers */}
+      {isCreateHubOpen && (
+        <CreateHubModal
+          films={allFilms}
+          onClose={() => setIsCreateHubOpen(false)}
+          onPublishPhotoPost={handlePublishPhotoPost}
+          onOpenVideoUploader={openVideoUploader}
+          onOpenReviewComposer={() => openComposerForFilm(null)}
+          onOpenAiStudio={() => setActiveTab('ai-studio')}
+        />
+      )}
+
       {activeFilm && (
         <FilmDetailModal
           film={activeFilm}
@@ -3016,6 +4568,21 @@ export default function App() {
         />
       )}
 
+      {activeCommentPost && (
+        <PostDiscussionDrawer
+          post={activeCommentPost}
+          comments={activePostComments}
+          profiles={allProfiles}
+          currentUid={uid}
+          currentProfile={currentProfile}
+          onClose={() => setActiveCommentPostId(null)}
+          onAddComment={handleAddPostComment}
+          onDeleteComment={handleDeletePostComment}
+          onOpenProfile={openProfile}
+          onRequestAuth={() => setIsAuthModalOpen(true)}
+        />
+      )}
+
       {activeCommentReview && (
         <DiscussionDrawer
           review={activeCommentReview}
@@ -3046,9 +4613,31 @@ export default function App() {
         />
       )}
 
+      {followersModal && (
+        <FollowersModal
+          mode={followersModal.mode}
+          targetUser={followersModal.user}
+          users={followersModalUsers}
+          currentUid={uid}
+          isFollowingUid={isFollowingUid}
+          onToggleFollow={handleToggleFollow}
+          onOpenProfile={openProfile}
+          onMessageUser={handleStartConversation}
+          onClose={() => setFollowersModal(null)}
+        />
+      )}
+
+      {reportTarget && (
+        <ReportModal
+          target={reportTarget}
+          onClose={() => setReportTarget(null)}
+          onSubmitReport={handleSubmitReport}
+        />
+      )}
+
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#0B1224] border border-sky-400/40 text-white text-xs sm:text-sm font-medium shadow-2xl shadow-blue-950/60 flex items-center gap-2">
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#0B1224] border border-sky-400/40 text-white text-xs sm:text-sm font-medium shadow-2xl shadow-blue-950/60 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
           <span>{toast}</span>
         </div>
