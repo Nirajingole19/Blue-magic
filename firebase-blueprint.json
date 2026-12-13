@@ -186,6 +186,64 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recipientUid", "actorUid", "type", "message", "read", "createdAt"]
+    },
+    "CinemaVideo": {
+      "title": "CinemaVideo",
+      "description": "Member-uploaded cinema reel, trailer breakdown, or video essay.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "filmTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "director": { "type": "string", "maxLength": 100 },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "tags": { "type": "array" },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "posterUrl": { "type": "string", "maxLength": 500 },
+        "hasLocalBlob": { "type": "boolean" },
+        "durationSec": { "type": "integer" },
+        "aspectLabel": { "type": "string", "maxLength": 30 },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid",
+        "title",
+        "filmTitle",
+        "caption",
+        "tags",
+        "hasLocalBlob",
+        "durationSec",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VideoComment": {
+      "title": "VideoComment",
+      "description": "Discussion comment on a cinema video reel.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["videoId", "authorUid", "text", "createdAt"]
+    },
+    "VideoLike": {
+      "title": "VideoLike",
+      "description": "Per-user like marker on a cinema video reel.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "videoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "videoId", "createdAt"]
     }
   },
   "firestore": {
@@ -224,6 +282,18 @@
     "/reviews/{reviewId}/likes/{likeUid}": {
       "schema": { "$ref": "#/entities/ReviewLike" },
       "description": "Like records synced atomically with parent review likesCount."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/CinemaVideo" },
+      "description": "Member-uploaded cinema video reels and scene essays."
+    },
+    "/videos/{videoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/VideoComment" },
+      "description": "Discussion comments on a video reel."
+    },
+    "/videos/{videoId}/likes/{likeUid}": {
+      "schema": { "$ref": "#/entities/VideoLike" },
+      "description": "Like records synced atomically with parent video likesCount."
     },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/NotificationItem" },

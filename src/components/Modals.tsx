@@ -3,18 +3,23 @@ import {
   AlertTriangle,
   Clapperboard,
   Film as FilmIcon,
+  Link2,
   LogOut,
   MessageCircle,
   Send,
   Trash2,
+  Upload,
+  Video as VideoIcon,
   X,
 } from 'lucide-react';
 import { TRENDING_FILM_TAGS, WATCH_FORMATS } from '../data/cinemaCatalog';
 import type {
+  CinemaVideo,
   CinephileProfile,
   Film,
   FilmReview,
   ReviewComment,
+  VideoComment,
 } from '../types/cinema';
 import {
   Avatar,
@@ -23,7 +28,7 @@ import {
   StarRatingPicker,
 } from './CinemaPrimitives';
 
-// --- Discussion / Comment Drawer ---
+// --- Discussion / Comment Drawer (Supports Reviews & Video Reels) ---
 export function DiscussionDrawer({
   review,
   comments,
@@ -83,13 +88,13 @@ export function DiscussionDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg bg-[#121826] border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden"
+        className="w-full sm:max-w-lg bg-[#0B1224] border border-[#1C2B4F] rounded-t-3xl sm:rounded-2xl shadow-2xl shadow-blue-950/50 flex flex-col max-h-[88vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
           <div className="flex items-center gap-2.5">
-            <MessageCircle className="w-5 h-5 text-rose-500" />
+            <MessageCircle className="w-5 h-5 text-sky-400" />
             <h3 className="font-semibold text-white">
               Film Discussion{' '}
               <span className="font-mono text-xs text-slate-400 font-normal tabular-nums">
@@ -100,7 +105,7 @@ export function DiscussionDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38] transition-colors"
             aria-label="Close discussion"
           >
             <X className="w-5 h-5" />
@@ -108,8 +113,8 @@ export function DiscussionDrawer({
         </div>
 
         {/* Review Preview */}
-        <div className="px-5 py-3 bg-[#0B0F17]/75 border-b border-slate-800/80 flex items-center gap-3">
-          <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-slate-800 shrink-0">
+        <div className="px-5 py-3 bg-[#050914]/75 border-b border-[#1C2B4F]/80 flex items-center gap-3">
+          <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-[#1C2B4F] shrink-0">
             <FilmPosterImage
               posterUrl={review.posterUrl}
               title={review.filmTitle}
@@ -123,7 +128,7 @@ export function DiscussionDrawer({
               </p>
               <StarRatingDisplay rating={review.rating} size="xs" showNumeric={false} />
             </div>
-            <p className="text-xs text-rose-400 mt-0.5">
+            <p className="text-xs text-sky-400 mt-0.5">
               @{author?.username || 'member'}
             </p>
             <p className="text-xs text-slate-300 line-clamp-2 mt-0.5">
@@ -166,7 +171,7 @@ export function DiscussionDrawer({
                       onOpenProfile(commenter.uid);
                     }}
                   />
-                  <div className="flex-1 min-w-0 bg-[#0B0F17]/80 border border-slate-800 rounded-xl px-3.5 py-2.5">
+                  <div className="flex-1 min-w-0 bg-[#050914]/80 border border-[#1C2B4F] rounded-xl px-3.5 py-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
@@ -174,7 +179,7 @@ export function DiscussionDrawer({
                           onClose();
                           onOpenProfile(commenter.uid);
                         }}
-                        className="text-xs font-semibold text-white hover:text-rose-400 transition-colors truncate"
+                        className="text-xs font-semibold text-white hover:text-sky-400 transition-colors truncate"
                       >
                         {commenter.displayName}{' '}
                         <span className="text-slate-400 font-normal">
@@ -189,7 +194,7 @@ export function DiscussionDrawer({
                           <button
                             type="button"
                             onClick={() => onDeleteComment(review, c.id)}
-                            className="text-slate-500 hover:text-rose-400 transition-colors"
+                            className="text-slate-500 hover:text-sky-400 transition-colors"
                             aria-label="Delete comment"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -211,7 +216,7 @@ export function DiscussionDrawer({
         {currentUid ? (
           <form
             onSubmit={handleSubmit}
-            className="p-4 border-t border-slate-800 bg-[#121826] flex items-center gap-2.5"
+            className="p-4 border-t border-[#1C2B4F] bg-[#0B1224] flex items-center gap-2.5"
           >
             <Avatar user={currentProfile} size="sm" />
             <input
@@ -221,31 +226,647 @@ export function DiscussionDrawer({
               onChange={(e) => setText(e.target.value)}
               maxLength={600}
               placeholder="Add to the discussion..."
-              className="flex-1 bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-4 py-2 text-sm text-white placeholder-slate-500"
+              className="flex-1 bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-4 py-2 text-sm text-white placeholder-slate-500"
             />
             <button
               type="submit"
               disabled={!text.trim() || submitting}
-              className="p-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+              className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
               aria-label="Send comment"
             >
               <Send className="w-4 h-4" />
             </button>
           </form>
         ) : (
-          <div className="p-4 border-t border-slate-800 bg-[#0B0F17]/70 flex items-center justify-between gap-3">
+          <div className="p-4 border-t border-[#1C2B4F] bg-[#050914]/70 flex items-center justify-between gap-3">
             <p className="text-xs text-slate-400">
               Sign in with Google to join the discussion.
             </p>
             <button
               type="button"
               onClick={onRequestAuth}
-              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
             >
               Sign In
             </button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// --- Video Reel Discussion Drawer ---
+export function VideoDiscussionDrawer({
+  video,
+  comments,
+  profiles,
+  currentUid,
+  currentProfile,
+  onClose,
+  onAddComment,
+  onDeleteComment,
+  onOpenProfile,
+  onRequestAuth,
+}: {
+  video: CinemaVideo | null;
+  comments: VideoComment[];
+  profiles: Record<string, CinephileProfile>;
+  currentUid: string | null;
+  currentProfile: CinephileProfile | null;
+  onClose: () => void;
+  onAddComment: (video: CinemaVideo, text: string) => Promise<void> | void;
+  onDeleteComment: (video: CinemaVideo, commentId: string) => Promise<void> | void;
+  onOpenProfile: (uid: string) => void;
+  onRequestAuth: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (video && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [video]);
+
+  if (!video) return null;
+  const author = profiles[video.authorUid];
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUid) {
+      onRequestAuth();
+      return;
+    }
+    const trimmed = text.trim();
+    if (!trimmed || submitting) return;
+    setSubmitting(true);
+    try {
+      await onAddComment(video, trimmed);
+      setText('');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-lg bg-[#0B1224] border border-[#1C2B4F] rounded-t-3xl sm:rounded-2xl shadow-2xl shadow-blue-950/50 flex flex-col max-h-[88vh] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+          <div className="flex items-center gap-2.5">
+            <VideoIcon className="w-5 h-5 text-sky-400" />
+            <h3 className="font-semibold text-white">
+              Reel Comments{' '}
+              <span className="font-mono text-xs text-slate-400 font-normal tabular-nums">
+                ({comments.length})
+              </span>
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38] transition-colors"
+            aria-label="Close reel comments"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-5 py-3 bg-[#050914]/75 border-b border-[#1C2B4F]/80 flex items-center gap-3">
+          <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-[#1C2B4F] shrink-0">
+            <FilmPosterImage
+              posterUrl={video.posterUrl}
+              title={video.filmTitle}
+              className="w-full h-full"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-display text-sm font-semibold text-white truncate">
+              {video.title}
+            </p>
+            <p className="text-xs text-sky-400 mt-0.5 truncate">
+              {video.filmTitle} · @{author?.username || 'member'}
+            </p>
+            <p className="text-xs text-slate-300 line-clamp-2 mt-0.5">
+              {video.caption}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {comments.length === 0 ? (
+            <div className="text-center py-10 space-y-2">
+              <MessageCircle className="w-10 h-10 text-slate-700 mx-auto" />
+              <p className="text-sm font-medium text-slate-300">
+                No comments on this reel yet
+              </p>
+              <p className="text-xs text-slate-500">
+                Start a conversation about this clip, shot blocking, or sound cue.
+              </p>
+            </div>
+          ) : (
+            comments.map((c) => {
+              const commenter = profiles[c.authorUid] || {
+                uid: c.authorUid,
+                username: 'member',
+                displayName: 'Cinephile',
+                bio: '',
+                followersCount: 0,
+                followingCount: 0,
+                verified: false,
+              };
+              const isMine = currentUid !== null && c.authorUid === currentUid;
+              return (
+                <div key={c.id} className="flex items-start gap-3">
+                  <Avatar
+                    user={commenter}
+                    size="sm"
+                    onClick={() => {
+                      onClose();
+                      onOpenProfile(commenter.uid);
+                    }}
+                  />
+                  <div className="flex-1 min-w-0 bg-[#050914]/80 border border-[#1C2B4F] rounded-xl px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenProfile(commenter.uid);
+                        }}
+                        className="text-xs font-semibold text-white hover:text-sky-400 transition-colors truncate"
+                      >
+                        {commenter.displayName}{' '}
+                        <span className="text-slate-400 font-normal">
+                          @{commenter.username}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {c.createdAtLabel}
+                        </span>
+                        {isMine && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteComment(video, c.id)}
+                            className="text-slate-500 hover:text-sky-400 transition-colors"
+                            aria-label="Delete comment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-sm text-slate-200 mt-1 break-words">
+                      {c.text}
+                    </p>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {currentUid ? (
+          <form
+            onSubmit={handleSubmit}
+            className="p-4 border-t border-[#1C2B4F] bg-[#0B1224] flex items-center gap-2.5"
+          >
+            <Avatar user={currentProfile} size="sm" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={600}
+              placeholder="Comment on this video reel..."
+              className="flex-1 bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-4 py-2 text-sm text-white placeholder-slate-500"
+            />
+            <button
+              type="submit"
+              disabled={!text.trim() || submitting}
+              className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+              aria-label="Send reel comment"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        ) : (
+          <div className="p-4 border-t border-[#1C2B4F] bg-[#050914]/70 flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-400">
+              Sign in with Google to comment on reels.
+            </p>
+            <button
+              type="button"
+              onClick={onRequestAuth}
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+            >
+              Sign In
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// --- Upload Video Modal ---
+export function UploadVideoModal({
+  films,
+  onClose,
+  onPublish,
+}: {
+  films: Film[];
+  onClose: () => void;
+  onPublish: (payload: {
+    file: File | null;
+    videoUrl: string;
+    title: string;
+    filmTitle: string;
+    director: string;
+    caption: string;
+    durationSec: number;
+    aspectLabel: string;
+    posterUrl: string;
+  }) => Promise<void>;
+}) {
+  const [sourceMode, setSourceMode] = useState<'file' | 'url'>('file');
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [videoUrl, setVideoUrl] = useState<string>('');
+  const [title, setTitle] = useState('');
+  const [selectedFilmId, setSelectedFilmId] = useState<string>(films[0]?.id || 'custom');
+  const [customFilmTitle, setCustomFilmTitle] = useState('');
+  const [customDirector, setCustomDirector] = useState('');
+  const [caption, setCaption] = useState('');
+  const [durationSec, setDurationSec] = useState<number>(30);
+  const [aspectLabel, setAspectLabel] = useState<string>('16:9 Widescreen');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const handleFilePicked = (picked: File | undefined) => {
+    if (!picked) return;
+    if (!picked.type.startsWith('video/')) {
+      setError('Please select a valid video file (MP4, WebM, MOV).');
+      return;
+    }
+    if (picked.size > 150 * 1024 * 1024) {
+      setError('Video clips up to 150 MB are supported.');
+      return;
+    }
+    setError('');
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    const nextUrl = URL.createObjectURL(picked);
+    setFile(picked);
+    setPreviewUrl(nextUrl);
+    if (!title.trim()) {
+      const cleanName = picked.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+      setTitle(cleanName.slice(0, 120));
+    }
+  };
+
+  const appendHashtag = (tag: string) => {
+    const token = `#${tag}`;
+    if (caption.toLowerCase().includes(token.toLowerCase())) return;
+    setCaption((prev) => (prev.trim() ? `${prev.trim()} ${token}` : `${token} `));
+  };
+
+  const chosenFilm = films.find((f) => f.id === selectedFilmId) || null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    if (sourceMode === 'file' && !file) {
+      setError('Please choose a video clip from your device to upload.');
+      return;
+    }
+    if (sourceMode === 'url') {
+      const cleanUrl = videoUrl.trim();
+      if (!cleanUrl || (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+        setError('Please enter a valid https:// video URL (.mp4 or .webm).');
+        return;
+      }
+    }
+
+    const finalTitle = title.trim();
+    if (!finalTitle) {
+      setError('Please enter a title for your video reel.');
+      return;
+    }
+
+    const finalFilmTitle =
+      selectedFilmId === 'custom'
+        ? customFilmTitle.trim()
+        : chosenFilm?.title || '';
+    const finalDirector =
+      selectedFilmId === 'custom'
+        ? customDirector.trim()
+        : chosenFilm?.director || '';
+
+    if (!finalFilmTitle) {
+      setError('Please select or enter the film title.');
+      return;
+    }
+
+    const finalCaption = caption.trim();
+    if (!finalCaption) {
+      setError('Please add a brief caption or cinematography note.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await onPublish({
+        file: sourceMode === 'file' ? file : null,
+        videoUrl: sourceMode === 'url' ? videoUrl.trim().slice(0, 500) : '',
+        title: finalTitle.slice(0, 140),
+        filmTitle: finalFilmTitle.slice(0, 140),
+        director: finalDirector.slice(0, 100),
+        caption: finalCaption.slice(0, 600),
+        durationSec: Math.max(1, Math.min(7200, Math.round(durationSec))),
+        aspectLabel,
+        posterUrl: chosenFilm?.posterUrl || '',
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload video reel.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-xl bg-[#0B1224] border border-[#1C2B4F] rounded-t-3xl sm:rounded-2xl shadow-2xl shadow-blue-950/50 overflow-hidden max-h-[92vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+          <div className="flex items-center gap-2.5">
+            <Upload className="w-5 h-5 text-sky-400" />
+            <h3 className="font-display text-lg font-semibold text-white">
+              Upload Cinema Reel
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+            aria-label="Close video uploader"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+          {/* Source Toggle */}
+          <div className="grid grid-cols-2 p-1 bg-[#050914] rounded-xl border border-[#1C2B4F]">
+            <button
+              type="button"
+              onClick={() => setSourceMode('file')}
+              className={`py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+                sourceMode === 'file'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Upload Video File
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourceMode('url')}
+              className={`py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+                sourceMode === 'url'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Direct Video URL
+            </button>
+          </div>
+
+          {sourceMode === 'file' ? (
+            <div className="space-y-3">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime,video/*"
+                onChange={(e) => handleFilePicked(e.target.files?.[0])}
+                className="hidden"
+              />
+              {!previewUrl ? (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleFilePicked(e.dataTransfer.files?.[0]);
+                  }}
+                  className="w-full py-8 px-4 rounded-xl border-2 border-dashed border-[#1C2B4F] hover:border-sky-400 bg-[#050914]/70 hover:bg-[#111C38]/50 transition-colors flex flex-col items-center gap-2 text-center"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-blue-600/20 border border-sky-400/30 flex items-center justify-center">
+                    <VideoIcon className="w-5 h-5 text-sky-400" />
+                  </div>
+                  <p className="text-sm font-semibold text-white">
+                    Click to select or drag & drop a video clip
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    MP4, WebM, or MOV · Stored locally for instant scroll-up playback
+                  </p>
+                </button>
+              ) : (
+                <div className="relative rounded-xl overflow-hidden bg-black border border-[#1C2B4F]">
+                  <video
+                    src={previewUrl}
+                    controls
+                    playsInline
+                    onLoadedMetadata={(e) => {
+                      const vid = e.currentTarget;
+                      if (Number.isFinite(vid.duration) && vid.duration > 0) {
+                        setDurationSec(Math.round(vid.duration));
+                      }
+                      if (vid.videoWidth && vid.videoHeight) {
+                        const ratio = vid.videoWidth / vid.videoHeight;
+                        setAspectLabel(
+                          ratio < 0.85
+                            ? '9:16 Vertical'
+                            : ratio > 2.1
+                            ? '2.39:1 Scope'
+                            : '16:9 Widescreen'
+                        );
+                      }
+                    }}
+                    className="w-full max-h-56 object-contain bg-black"
+                  />
+                  <div className="flex items-center justify-between px-3 py-2 bg-[#050914] border-t border-[#1C2B4F] text-xs">
+                    <span className="text-slate-300 truncate max-w-[70%]">
+                      {file?.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-sky-400 hover:text-sky-300 font-semibold"
+                    >
+                      Replace Clip
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-400">
+                Direct Video Stream URL (.mp4 / .webm)
+              </label>
+              <input
+                type="url"
+                value={videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                maxLength={500}
+                placeholder="https://example.com/scene-study.mp4"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
+              />
+              {videoUrl.trim().startsWith('http') && (
+                <video
+                  src={videoUrl.trim()}
+                  controls
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const dur = e.currentTarget.duration;
+                    if (Number.isFinite(dur) && dur > 0) {
+                      setDurationSec(Math.round(dur));
+                    }
+                  }}
+                  className="w-full max-h-48 rounded-xl bg-black border border-[#1C2B4F]"
+                />
+              )}
+            </div>
+          )}
+
+          {/* Reel Title */}
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">
+              Reel Title
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={140}
+              placeholder="e.g., Wet Asphalt Reflections & Color Grading"
+              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
+            />
+          </div>
+
+          {/* Related Film */}
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-slate-400">
+              Featured Film
+            </label>
+            <select
+              value={selectedFilmId}
+              onChange={(e) => setSelectedFilmId(e.target.value)}
+              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
+            >
+              {films.map((film) => (
+                <option key={film.id} value={film.id}>
+                  {film.title} ({film.year}) — {film.director}
+                </option>
+              ))}
+              <option value="custom">Another Film (Enter Title & Director)</option>
+            </select>
+
+            {selectedFilmId === 'custom' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <input
+                  type="text"
+                  value={customFilmTitle}
+                  onChange={(e) => setCustomFilmTitle(e.target.value)}
+                  maxLength={140}
+                  placeholder="Film title"
+                  className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+                />
+                <input
+                  type="text"
+                  value={customDirector}
+                  onChange={(e) => setCustomDirector(e.target.value)}
+                  maxLength={100}
+                  placeholder="Director (optional)"
+                  className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Caption */}
+          <div>
+            <textarea
+              rows={3}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              maxLength={600}
+              placeholder="Describe the shot composition, lighting, or sound cue... Add #hashtags like #35mm or #cinematography."
+              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl p-3.5 text-sm text-white placeholder-slate-500 resize-none"
+            />
+            <div className="flex justify-between items-center mt-1 text-[11px] text-slate-500">
+              <span>Scroll-up reel caption</span>
+              <span className="font-mono tabular-nums">{caption.length}/600</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {TRENDING_FILM_TAGS.slice(0, 6).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => appendHashtag(tag)}
+                className="px-2.5 py-1 rounded-lg bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] hover:border-sky-400/40 text-xs text-slate-300 hover:text-sky-300 transition-colors"
+              >
+                #{tag}
+              </button>
+            ))}
+          </div>
+
+          {error && <p className="text-xs text-sky-300">{error}</p>}
+
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#1C2B4F]">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-sm font-medium text-slate-300 hover:bg-[#111C38] transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg shadow-blue-900/40 transition-all"
+            >
+              {submitting ? 'Uploading...' : 'Publish Video Reel'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
@@ -332,7 +953,7 @@ export function LogReviewModal({
             director: customDirector.trim().slice(0, 100),
             runtimeMins: Math.min(999, Math.max(1, parsedRuntime)),
             genres: [customGenre.trim().slice(0, 40) || 'Drama'],
-            synopsis: `Logged by the ReelFrame community (${parsedYear}).`,
+            synopsis: `Logged by the Magic Blue community (${parsedYear}).`,
           },
           rating,
           hasSpoilers,
@@ -376,12 +997,12 @@ export function LogReviewModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-xl bg-[#121826] border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+        className="w-full sm:max-w-xl bg-[#0B1224] border border-[#1C2B4F] rounded-t-3xl sm:rounded-2xl shadow-2xl shadow-blue-950/50 overflow-hidden max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
           <div className="flex items-center gap-2.5">
-            <Clapperboard className="w-5 h-5 text-rose-500" />
+            <Clapperboard className="w-5 h-5 text-sky-400" />
             <h3 className="font-display text-lg font-semibold text-white">
               Log & Review Film
             </h3>
@@ -389,7 +1010,7 @@ export function LogReviewModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
             aria-label="Close composer"
           >
             <X className="w-5 h-5" />
@@ -397,14 +1018,13 @@ export function LogReviewModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
-          {/* Film Source Switcher */}
-          <div className="grid grid-cols-2 p-1 bg-[#0B0F17] rounded-xl border border-slate-800">
+          <div className="grid grid-cols-2 p-1 bg-[#050914] rounded-xl border border-[#1C2B4F]">
             <button
               type="button"
               onClick={() => setMode('catalog')}
               className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
                 mode === 'catalog'
-                  ? 'bg-slate-800 text-white'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -415,7 +1035,7 @@ export function LogReviewModal({
               onClick={() => setMode('custom')}
               className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
                 mode === 'custom'
-                  ? 'bg-slate-800 text-white'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -431,7 +1051,7 @@ export function LogReviewModal({
               <select
                 value={selectedFilmId}
                 onChange={(e) => setSelectedFilmId(e.target.value)}
-                className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
               >
                 {films.map((film) => (
                   <option key={film.id} value={film.id}>
@@ -441,7 +1061,7 @@ export function LogReviewModal({
               </select>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#0B0F17]/60 border border-slate-800 rounded-xl p-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#050914]/60 border border-[#1C2B4F] rounded-xl p-3.5">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Film Title
@@ -452,7 +1072,7 @@ export function LogReviewModal({
                   onChange={(e) => setCustomTitle(e.target.value)}
                   maxLength={140}
                   placeholder="e.g., In the Mood for Love"
-                  className="w-full bg-[#121826] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
               <div>
@@ -465,7 +1085,7 @@ export function LogReviewModal({
                   onChange={(e) => setCustomDirector(e.target.value)}
                   maxLength={100}
                   placeholder="e.g., Wong Kar-wai"
-                  className="w-full bg-[#121826] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -479,7 +1099,7 @@ export function LogReviewModal({
                     max={2035}
                     value={customYear}
                     onChange={(e) => setCustomYear(e.target.value)}
-                    className="w-full bg-[#121826] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-lg px-3 py-2 text-sm text-white font-mono"
+                    className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-sm text-white font-mono"
                   />
                 </div>
                 <div>
@@ -492,7 +1112,7 @@ export function LogReviewModal({
                     max={999}
                     value={customRuntime}
                     onChange={(e) => setCustomRuntime(e.target.value)}
-                    className="w-full bg-[#121826] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-lg px-3 py-2 text-sm text-white font-mono"
+                    className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-sm text-white font-mono"
                   />
                 </div>
               </div>
@@ -506,7 +1126,7 @@ export function LogReviewModal({
                   onChange={(e) => setCustomGenre(e.target.value)}
                   maxLength={40}
                   placeholder="Drama, Sci-Fi, Noir..."
-                  className="w-full bg-[#121826] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
             </div>
@@ -517,7 +1137,7 @@ export function LogReviewModal({
             <label className="block text-xs font-medium text-slate-400">
               Your Rating (1–5 Stars)
             </label>
-            <div className="bg-[#0B0F17] border border-slate-800 rounded-xl px-3.5 py-2.5">
+            <div className="bg-[#050914] border border-[#1C2B4F] rounded-xl px-3.5 py-2.5">
               <StarRatingPicker value={rating} onChange={setRating} />
             </div>
           </div>
@@ -531,7 +1151,7 @@ export function LogReviewModal({
               <select
                 value={watchFormat}
                 onChange={(e) => setWatchFormat(e.target.value)}
-                className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
               >
                 {WATCH_FORMATS.map((fmt) => (
                   <option key={fmt} value={fmt}>
@@ -541,15 +1161,15 @@ export function LogReviewModal({
               </select>
             </div>
 
-            <label className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#0B0F17] border border-slate-800 cursor-pointer hover:border-slate-700">
+            <label className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#050914] border border-[#1C2B4F] cursor-pointer hover:border-sky-400/40">
               <input
                 type="checkbox"
                 checked={hasSpoilers}
                 onChange={(e) => setHasSpoilers(e.target.checked)}
-                className="accent-rose-600 w-4 h-4 rounded"
+                className="accent-blue-600 w-4 h-4 rounded"
               />
               <span className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                <AlertTriangle className="w-3.5 h-3.5 text-sky-400" />
                 Contains Spoilers
               </span>
             </label>
@@ -563,7 +1183,7 @@ export function LogReviewModal({
               onChange={(e) => setReviewText(e.target.value)}
               maxLength={1200}
               placeholder="Write your review, cinematography notes, or scene reaction... Use #hashtags like #neonoir or #35mm."
-              className="w-full bg-[#0B0F17] border border-slate-800 focus:border-rose-500 focus:outline-none rounded-xl p-3.5 text-sm text-white placeholder-slate-500 resize-none"
+              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl p-3.5 text-sm text-white placeholder-slate-500 resize-none"
             />
             <div className="flex justify-between items-center mt-1 text-[11px] text-slate-500">
               <span>Whole-star rating + critique</span>
@@ -578,27 +1198,27 @@ export function LogReviewModal({
                 key={tag}
                 type="button"
                 onClick={() => appendHashtag(tag)}
-                className="px-2.5 py-1 rounded-lg bg-[#0B0F17] hover:bg-rose-500/15 border border-slate-800 hover:border-rose-500/30 text-xs text-slate-300 hover:text-rose-300 transition-colors"
+                className="px-2.5 py-1 rounded-lg bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] hover:border-sky-400/40 text-xs text-slate-300 hover:text-sky-300 transition-colors"
               >
                 #{tag}
               </button>
             ))}
           </div>
 
-          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-sky-300">{error}</p>}
 
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
+          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#1C2B4F]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+              className="px-4 py-2 rounded-xl text-sm font-medium text-slate-300 hover:bg-[#111C38] transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting || !reviewText.trim()}
-              className="px-5 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg shadow-rose-900/30 transition-colors"
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg shadow-blue-900/40 transition-all"
             >
               {submitting ? 'Publishing...' : 'Publish Review'}
             </button>
@@ -682,17 +1302,17 @@ export function EditProfileModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md bg-[#121826] border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full sm:max-w-md bg-[#0B1224] border border-[#1C2B4F] rounded-t-3xl sm:rounded-2xl shadow-2xl shadow-blue-950/50 overflow-hidden max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
           <h3 className="font-display text-lg font-semibold text-white">
             Edit Cinephile Profile
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
             aria-label="Close edit profile"
           >
             <X className="w-5 h-5" />
@@ -711,7 +1331,7 @@ export function EditProfileModal({
                 onChange={(e) => setDisplayName(e.target.value)}
                 maxLength={60}
                 required
-                className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -724,7 +1344,7 @@ export function EditProfileModal({
                 onChange={(e) => setUsername(e.target.value)}
                 maxLength={30}
                 required
-                className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white font-mono"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white font-mono"
               />
             </div>
           </div>
@@ -738,7 +1358,7 @@ export function EditProfileModal({
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               maxLength={240}
-              className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white resize-none"
+              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white resize-none"
             />
           </div>
 
@@ -753,7 +1373,7 @@ export function EditProfileModal({
                 onChange={(e) => setLocation(e.target.value)}
                 maxLength={60}
                 placeholder="e.g., Paris, FR"
-                className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
@@ -766,7 +1386,7 @@ export function EditProfileModal({
                 onChange={(e) => setFavoriteDirector(e.target.value)}
                 maxLength={80}
                 placeholder="e.g., Akira Kurosawa"
-                className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
           </div>
@@ -780,24 +1400,24 @@ export function EditProfileModal({
               value={favoriteFilmsText}
               onChange={(e) => setFavoriteFilmsText(e.target.value)}
               placeholder="Chungking Express, Stalker, Sunset Blvd, Amélie"
-              className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
+              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3 py-2 text-sm text-white"
             />
           </div>
 
-          {error && <p className="text-xs text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-sky-300">{error}</p>}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#1C2B4F]">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm text-slate-300 hover:bg-slate-800"
+              className="px-4 py-2 rounded-xl text-sm text-slate-300 hover:bg-[#111C38]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white transition-colors"
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 disabled:opacity-40 text-white transition-all"
             >
               {saving ? 'Saving...' : 'Save Changes'}
             </button>
@@ -835,7 +1455,7 @@ export function AuthModal({
 }) {
   const [displayName, setDisplayName] = useState(defaultDisplayName);
   const [username, setUsername] = useState(defaultUsername);
-  const [bio, setBio] = useState('Tracking 35mm screenings, midnight double features, and film craft.');
+  const [bio, setBio] = useState('Tracking 35mm screenings, midnight double features, and cinema reels.');
   const [favoriteDirector, setFavoriteDirector] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -886,29 +1506,29 @@ export function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0F17]/90 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#050914]/90 backdrop-blur-md p-4"
       onClick={() => {
         if (!needsOnboarding) onClose();
       }}
     >
       <div
-        className="w-full max-w-md bg-[#121826] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-md bg-[#0B1224] border border-[#1C2B4F] rounded-2xl shadow-2xl shadow-blue-950/60 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-600 flex items-center justify-center shadow-lg shadow-rose-900/40">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50">
                 <FilmIcon className="w-5 h-5 text-white" />
               </div>
               <div>
                 <h2 className="font-display text-lg font-bold text-white">
-                  ReelFrame
+                  Magic Blue
                 </h2>
                 <p className="text-xs text-slate-400">
                   {needsOnboarding
                     ? 'Finish setting up your cinephile handle'
-                    : 'Sign in to review, rate, and curate watchlists'}
+                    : 'Sign in to review, rate, and share video reels'}
                 </p>
               </div>
             </div>
@@ -916,7 +1536,7 @@ export function AuthModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
                 aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
@@ -936,7 +1556,7 @@ export function AuthModal({
                   onChange={(e) => setDisplayName(e.target.value)}
                   maxLength={60}
                   required
-                  className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
               </div>
 
@@ -954,7 +1574,7 @@ export function AuthModal({
                     onChange={(e) => setUsername(e.target.value)}
                     maxLength={30}
                     required
-                    className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl pl-8 pr-3.5 py-2.5 text-sm text-white font-mono"
+                    className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl pl-8 pr-3.5 py-2.5 text-sm text-white font-mono"
                   />
                 </div>
               </div>
@@ -969,7 +1589,7 @@ export function AuthModal({
                   onChange={(e) => setFavoriteDirector(e.target.value)}
                   maxLength={80}
                   placeholder="e.g., Céline Sciamma"
-                  className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white"
                 />
               </div>
 
@@ -982,24 +1602,24 @@ export function AuthModal({
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   maxLength={240}
-                  className="w-full bg-[#0B0F17] border border-slate-700 focus:border-rose-500 focus:outline-none rounded-xl px-3.5 py-2 text-sm text-white resize-none"
+                  className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2 text-sm text-white resize-none"
                 />
               </div>
 
-              {error && <p className="text-xs text-rose-400">{error}</p>}
+              {error && <p className="text-xs text-sky-300">{error}</p>}
 
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-semibold text-sm transition-colors"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 disabled:opacity-40 text-white font-semibold text-sm transition-all"
               >
-                {busy ? 'Creating Profile...' : 'Enter Screening Room'}
+                {busy ? 'Creating Profile...' : 'Enter Magic Blue'}
               </button>
             </form>
           ) : isSignedIn ? (
             <div className="space-y-4">
               <p className="text-sm text-slate-300">
-                You are currently signed in to ReelFrame.
+                You are currently signed in to Magic Blue.
               </p>
               <button
                 type="button"
@@ -1013,7 +1633,7 @@ export function AuthModal({
                     setBusy(false);
                   }
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-rose-400 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-sky-400 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 <LogOut className="w-4 h-4" />
                 Sign Out
@@ -1022,7 +1642,7 @@ export function AuthModal({
           ) : (
             <div className="space-y-4">
               <p className="text-sm text-slate-300 leading-relaxed">
-                Sign in with your Google account to rate films, publish reviews, maintain your watchlist, and join discussions.
+                Sign in with your Google account to rate films, upload video reels, maintain your watchlist, and join discussions.
               </p>
 
               <button
@@ -1052,7 +1672,7 @@ export function AuthModal({
                 {busy ? 'Signing in...' : 'Continue with Google'}
               </button>
 
-              {error && <p className="text-xs text-rose-400">{error}</p>}
+              {error && <p className="text-xs text-sky-300">{error}</p>}
             </div>
           )}
         </div>

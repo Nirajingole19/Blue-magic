@@ -46,18 +46,18 @@ export function FilmDetailModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-2xl bg-[#121826] border border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="w-full sm:max-w-2xl bg-[#0B1224] border border-[#1C2B4F] rounded-t-3xl sm:rounded-2xl shadow-2xl shadow-blue-950/60 max-h-[92vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
-          <p className="font-mono text-xs uppercase tracking-wider text-slate-400">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+          <p className="font-mono text-xs uppercase tracking-wider text-sky-400">
             Film Dossier · {film.year}
           </p>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38] transition-colors"
             aria-label="Close film detail"
           >
             <X className="w-5 h-5" />
@@ -67,7 +67,7 @@ export function FilmDetailModal({
         <div className="overflow-y-auto p-5 space-y-6">
           {/* Top Hero Split */}
           <div className="flex flex-col sm:flex-row gap-5">
-            <div className="w-36 sm:w-44 aspect-[3/4] rounded-xl overflow-hidden border border-slate-800 shrink-0 shadow-xl mx-auto sm:mx-0">
+            <div className="w-36 sm:w-44 aspect-[3/4] rounded-xl overflow-hidden border border-[#1C2B4F] shrink-0 shadow-xl mx-auto sm:mx-0">
               <FilmPosterImage
                 posterUrl={film.posterUrl}
                 title={film.title}
@@ -102,7 +102,7 @@ export function FilmDetailModal({
                 <button
                   type="button"
                   onClick={() => onWriteReview(film)}
-                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors shadow-lg shadow-rose-900/30"
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-sm font-semibold inline-flex items-center gap-2 transition-all shadow-lg shadow-blue-900/40"
                 >
                   <PenLine className="w-4 h-4" />
                   Log & Rate Film
@@ -112,13 +112,13 @@ export function FilmDetailModal({
                   onClick={() => onToggleWatchlist(film)}
                   className={`px-4 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 border transition-colors ${
                     isInWatchlist
-                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'
-                      : 'bg-[#0B0F17] text-slate-200 border-slate-700 hover:border-slate-500'
+                      ? 'bg-blue-600/20 text-sky-300 border-sky-400/40 hover:bg-blue-600/30'
+                      : 'bg-[#050914] text-slate-200 border-[#1C2B4F] hover:border-sky-400/50'
                   }`}
                 >
                   {isInWatchlist ? (
                     <>
-                      <BookmarkCheck className="w-4 h-4 text-rose-400" />
+                      <BookmarkCheck className="w-4 h-4 text-sky-400" />
                       In Watchlist
                     </>
                   ) : (
@@ -133,8 +133,8 @@ export function FilmDetailModal({
           </div>
 
           {/* Community Rating Breakdown */}
-          <div className="bg-[#0B0F17]/80 border border-slate-800 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
-            <div className="text-center sm:text-left space-y-1 sm:border-r sm:border-slate-800 sm:pr-4">
+          <div className="bg-[#050914]/80 border border-[#1C2B4F] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+            <div className="text-center sm:text-left space-y-1 sm:border-r sm:border-[#1C2B4F] sm:pr-4">
               <p className="text-xs uppercase tracking-wider text-slate-400">
                 Community Score
               </p>
@@ -158,7 +158,7 @@ export function FilmDetailModal({
                   <span className="font-mono text-slate-400 w-7 tabular-nums">
                     {row.stars}★
                   </span>
-                  <div className="flex-1 h-2 bg-slate-800/90 rounded-full overflow-hidden">
+                  <div className="flex-1 h-2 bg-[#111C38] rounded-full overflow-hidden">
                     <div
                       className="h-full bg-amber-400 rounded-full transition-all duration-300"
                       style={{ width: `${row.pct}%` }}
@@ -178,7 +178,7 @@ export function FilmDetailModal({
               Member Reviews ({filmReviews.length})
             </h3>
             {filmReviews.length === 0 ? (
-              <div className="bg-[#0B0F17]/60 border border-slate-800 rounded-xl p-6 text-center space-y-2">
+              <div className="bg-[#050914]/60 border border-[#1C2B4F] rounded-xl p-6 text-center space-y-2">
                 <p className="text-sm text-slate-300">No reviews logged for this title yet.</p>
                 <p className="text-xs text-slate-500">
                   Be the first cinephile to rate and open the discussion.
@@ -199,7 +199,7 @@ export function FilmDetailModal({
                   return (
                     <div
                       key={review.id}
-                      className="bg-[#0B0F17]/70 border border-slate-800/90 rounded-xl p-4 space-y-2.5"
+                      className="bg-[#050914]/70 border border-[#1C2B4F]/90 rounded-xl p-4 space-y-2.5"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div
@@ -211,7 +211,7 @@ export function FilmDetailModal({
                         >
                           <Avatar user={author} size="sm" />
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-white group-hover:text-rose-400 truncate transition-colors">
+                            <p className="text-sm font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
                               {author.displayName}
                             </p>
                             <p className="text-[11px] text-slate-400 font-mono">
@@ -228,7 +228,7 @@ export function FilmDetailModal({
                         <button
                           type="button"
                           onClick={() => onOpenComments(review.id)}
-                          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-rose-400 transition-colors"
+                          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-sky-400 transition-colors"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span className="font-mono tabular-nums">

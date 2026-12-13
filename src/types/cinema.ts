@@ -76,3 +76,33 @@ export interface CineNotification {
   createdAtLabel: string;
   createdAtMs: number;
 }
+
+export interface CinemaVideo {
+  id: string;
+  authorUid: string;
+  title: string;
+  filmTitle: string;
+  director: string;
+  caption: string;
+  tags: string[];
+  videoUrl: string;
+  posterUrl: string;
+  hasLocalBlob: boolean;
+  durationSec: number;
+  aspectLabel: string;
+  likesCount: number;
+  commentsCount: number;
+  createdAtLabel: string;
+  createdAtMs: number;
+  isEditorial?: boolean;
+}
+
+export interface VideoComment {
+  id: string;
+  videoId: string;
+  authorUid: string;
+  text: string;
+  createdAtLabel: string;
+  createdAtMs: number;
+}
+

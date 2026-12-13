@@ -55,7 +55,7 @@ export function ReviewCard({
   const isOwn = currentUid !== null && currentUid === review.authorUid;
 
   return (
-    <article className="bg-[#121826] border border-slate-800/90 hover:border-slate-700/90 rounded-2xl overflow-hidden transition-colors shadow-lg shadow-black/25">
+    <article className="bg-[#0B1224]/95 border border-[#1C2B4F] hover:border-sky-400/35 rounded-2xl overflow-hidden transition-colors shadow-xl shadow-blue-950/30">
       {/* Author Header */}
       <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -69,12 +69,12 @@ export function ReviewCard({
               <button
                 type="button"
                 onClick={() => onOpenProfile(author.uid)}
-                className="font-semibold text-white hover:text-rose-400 transition-colors truncate text-sm sm:text-base"
+                className="font-semibold text-white hover:text-sky-400 transition-colors truncate text-sm sm:text-base"
               >
                 {author.displayName}
               </button>
               {author.verified && (
-                <CheckCircle2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               )}
             </div>
             <div className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -92,8 +92,8 @@ export function ReviewCard({
               onClick={() => onToggleFollow(author.uid)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors border ${
                 isFollowing
-                  ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 border-slate-700'
-                  : 'bg-rose-600/15 text-rose-400 hover:bg-rose-600 hover:text-white border-rose-500/30'
+                  ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
+                  : 'bg-blue-600/20 text-sky-300 hover:bg-blue-600 hover:text-white border-sky-400/35'
               }`}
             >
               {isFollowing ? 'Following' : 'Follow'}
@@ -103,7 +103,7 @@ export function ReviewCard({
               type="button"
               onClick={() => onDeleteReview(review.id)}
               title="Delete review"
-              className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+              className="p-2 rounded-lg text-slate-500 hover:text-sky-300 hover:bg-blue-500/15 transition-colors"
               aria-label="Delete review"
             >
               <Trash2 className="w-4 h-4" />
@@ -114,11 +114,11 @@ export function ReviewCard({
 
       {/* Film Feature Block */}
       <div className="px-4 pb-3">
-        <div className="flex flex-col sm:flex-row gap-4 bg-[#0B0F17]/75 border border-slate-800/80 rounded-xl p-3.5">
+        <div className="flex flex-col sm:flex-row gap-4 bg-[#050914]/80 border border-[#1C2B4F]/90 rounded-xl p-3.5">
           <button
             type="button"
             onClick={() => onOpenFilm(review.filmId)}
-            className="w-24 sm:w-28 aspect-[3/4] rounded-lg overflow-hidden border border-slate-800 shrink-0 group self-start focus:outline-none focus:ring-2 focus:ring-rose-500"
+            className="w-24 sm:w-28 aspect-[3/4] rounded-lg overflow-hidden border border-[#1C2B4F] shrink-0 group self-start focus:outline-none focus:ring-2 focus:ring-sky-400"
           >
             <FilmPosterImage
               posterUrl={review.posterUrl}
@@ -135,7 +135,7 @@ export function ReviewCard({
                 <button
                   type="button"
                   onClick={() => onOpenFilm(review.filmId)}
-                  className="text-left font-display text-lg sm:text-xl font-semibold text-white hover:text-rose-400 transition-colors leading-snug"
+                  className="text-left font-display text-lg sm:text-xl font-semibold text-white hover:text-sky-400 transition-colors leading-snug"
                 >
                   {review.filmTitle}
                 </button>
@@ -150,7 +150,7 @@ export function ReviewCard({
                 {review.watchFormat && (
                   <>
                     <span className="mx-1.5 text-slate-600">·</span>
-                    <span className="font-sans text-slate-400">{review.watchFormat}</span>
+                    <span className="font-sans text-sky-300/80">{review.watchFormat}</span>
                   </>
                 )}
               </p>
@@ -158,9 +158,9 @@ export function ReviewCard({
 
             {/* Review Copy with Optional Spoiler Guard */}
             {review.hasSpoilers && !spoilerRevealed ? (
-              <div className="relative rounded-lg border border-slate-800 bg-[#121826]/90 p-3.5 flex items-center justify-between gap-3">
+              <div className="relative rounded-lg border border-[#1C2B4F] bg-[#0B1224]/95 p-3.5 flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-semibold text-rose-400 uppercase tracking-wider">
+                  <p className="text-xs font-semibold text-sky-400 uppercase tracking-wider">
                     Spoiler Warning
                   </p>
                   <p className="text-xs text-slate-400">
@@ -170,9 +170,9 @@ export function ReviewCard({
                 <button
                   type="button"
                   onClick={() => setSpoilerRevealed(true)}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-slate-700 transition-colors"
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111C38] hover:bg-[#17264D] text-xs font-semibold text-white border border-[#1C2B4F] transition-colors"
                 >
-                  <Eye className="w-3.5 h-3.5 text-rose-400" />
+                  <Eye className="w-3.5 h-3.5 text-sky-400" />
                   Reveal
                 </button>
               </div>
@@ -184,20 +184,20 @@ export function ReviewCard({
       </div>
 
       {/* Action Bar */}
-      <div className="flex items-center justify-between px-3 py-2.5 border-t border-slate-800/70">
+      <div className="flex items-center justify-between px-3 py-2.5 border-t border-[#1C2B4F]/80">
         <div className="flex items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={() => onToggleLike(review)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
               isLiked
-                ? 'text-rose-400 bg-rose-500/10 hover:bg-rose-500/20'
-                : 'text-slate-400 hover:text-rose-400 hover:bg-slate-800/80'
+                ? 'text-sky-400 bg-blue-600/20 hover:bg-blue-600/30'
+                : 'text-slate-400 hover:text-sky-400 hover:bg-[#111C38]'
             }`}
             aria-label="Like review"
           >
             <Heart
-              className={`w-4 h-4 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`}
+              className={`w-4 h-4 ${isLiked ? 'fill-sky-400 text-sky-400' : ''}`}
             />
             <span className="font-mono text-xs tabular-nums">{review.likesCount}</span>
           </button>
@@ -205,7 +205,7 @@ export function ReviewCard({
           <button
             type="button"
             onClick={() => onOpenComments(review.id)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-[#111C38] transition-colors"
             aria-label="Open discussion comments"
           >
             <MessageCircle className="w-4 h-4" />
@@ -215,7 +215,7 @@ export function ReviewCard({
           <button
             type="button"
             onClick={() => onShare(review)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-[#111C38] transition-colors"
             aria-label="Share review link"
           >
             <Share2 className="w-4 h-4" />
@@ -228,12 +228,12 @@ export function ReviewCard({
           onClick={() => onToggleBookmark(review)}
           className={`p-2 rounded-lg transition-colors ${
             isBookmarked
-              ? 'text-rose-400 bg-rose-500/15 hover:bg-rose-500/25'
-              : 'text-slate-400 hover:text-rose-400 hover:bg-slate-800/80'
+              ? 'text-sky-400 bg-blue-600/20 hover:bg-blue-600/30'
+              : 'text-slate-400 hover:text-sky-400 hover:bg-[#111C38]'
           }`}
           aria-label={isBookmarked ? 'Remove saved review' : 'Save review'}
         >
-          <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-rose-500' : ''}`} />
+          <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-sky-400' : ''}`} />
         </button>
       </div>
     </article>

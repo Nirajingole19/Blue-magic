@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUp,
   Bell,
   Bookmark,
   Check,
@@ -16,13 +17,16 @@ import {
   LogOut,
   MapPin,
   PenLine,
+  Play,
   Plus,
   Search,
   Sparkles,
+  Upload,
   User,
   UserCheck,
   UserPlus,
   Users,
+  Video as VideoIcon,
   X,
 } from 'lucide-react';
 import {
@@ -52,16 +56,24 @@ import {
   CURATED_FILMS,
   CURATED_PROFILES,
   CURATED_REVIEWS,
+  CURATED_VIDEO_COMMENTS,
+  CURATED_VIDEOS,
   TRENDING_FILM_TAGS,
 } from './data/cinemaCatalog';
 import type {
+  CinemaVideo,
   CineNotification,
   CinephileProfile,
   Film,
   FilmReview,
   ReviewComment,
+  VideoComment,
   WatchlistEntry,
 } from './types/cinema';
+import {
+  removeLocalVideoBlob,
+  saveLocalVideoBlob,
+} from './utils/videoStorage';
 import {
   Avatar,
   copyToClipboard,
@@ -72,11 +84,14 @@ import {
 } from './components/CinemaPrimitives';
 import { ReviewCard } from './components/ReviewCard';
 import { FilmDetailModal } from './components/FilmDetailModal';
+import { VideoReelFeed } from './components/VideoReelFeed';
 import {
   AuthModal,
   DiscussionDrawer,
   EditProfileModal,
   LogReviewModal,
+  UploadVideoModal,
+  VideoDiscussionDrawer,
 } from './components/Modals';
 
 function formatRelativeTime(ms: number): string {
@@ -124,6 +139,15 @@ export default function App() {
     editorial_kenji: true,
   });
 
+  // Video Reels state
+  const [firestoreVideos, setFirestoreVideos] = useState<CinemaVideo[]>([]);
+  const [editorialVideos, setEditorialVideos] = useState<CinemaVideo[]>(CURATED_VIDEOS);
+  const [editorialVideoComments, setEditorialVideoComments] =
+    useState<Record<string, VideoComment[]>>(CURATED_VIDEO_COMMENTS);
+  const [editorialVideoLikes, setEditorialVideoLikes] = useState<Record<string, boolean>>({});
+  const [firestoreVideoLikes, setFirestoreVideoLikes] = useState<Record<string, boolean>>({});
+  const [activeVideoComments, setActiveVideoComments] = useState<VideoComment[]>([]);
+
   // Firestore user-scoped state
   const [firestoreLikes, setFirestoreLikes] = useState<Record<string, boolean>>({});
   const [firestoreFollowing, setFirestoreFollowing] = useState<Record<string, boolean>>({});
@@ -133,11 +157,12 @@ export default function App() {
   const [activeComments, setActiveComments] = useState<ReviewComment[]>([]);
 
   // Navigation & View state
-  const [activeTab, setActiveTab] = useState<'home' | 'search' | 'notifications' | 'profile'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'reels' | 'search' | 'notifications' | 'profile'>('home');
   const [feedMode, setFeedMode] = useState<'following' | 'discover'>('discover');
   const [viewedProfileUid, setViewedProfileUid] = useState<string>('editorial_clara');
-  const [profileSection, setProfileSection] = useState<'reviews' | 'watchlist' | 'bookmarks'>('reviews');
+  const [profileSection, setProfileSection] = useState<'reviews' | 'reels' | 'watchlist' | 'bookmarks'>('reviews');
   const [profileLayout, setProfileLayout] = useState<'grid' | 'list'>('list');
+  const [showScrollUp, setShowScrollUp] = useState(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,11 +170,13 @@ export default function App() {
 
   // Modals & UI feedback
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [isVideoUploadOpen, setIsVideoUploadOpen] = useState(false);
   const [composerInitialFilm, setComposerInitialFilm] = useState<Film | null>(null);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [activeFilmId, setActiveFilmId] = useState<string | null>(null);
   const [activeCommentReviewId, setActiveCommentReviewId] = useState<string | null>(null);
+  const [activeCommentVideoId, setActiveCommentVideoId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Feed loading & pagination
@@ -167,6 +194,19 @@ export default function App() {
     const t = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Track window scroll position for floating Scroll-Up button
+  useEffect(() => {
+    const onScroll = () => {
+      setShowScrollUp(window.scrollY > 340);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const scrollToPageTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   // --- Auth State Listener ---
   useEffect(() => {
@@ -213,7 +253,7 @@ export default function App() {
             favoriteDirector: data.favoriteDirector || '',
             favoriteFilms: Array.isArray(data.favoriteFilms) ? data.favoriteFilms : [],
             avatarUrl: data.avatarUrl || '',
-            avatarGradient: data.avatarGradient || 'from-rose-600 to-slate-700',
+            avatarGradient: data.avatarGradient || 'from-blue-600 to-sky-400',
             followersCount: typeof data.followersCount === 'number' ? data.followersCount : 0,
             followingCount: typeof data.followingCount === 'number' ? data.followingCount : 0,
             verified: Boolean(data.verified),
@@ -283,10 +323,47 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'reviews')
     );
 
+    const videosQuery = query(
+      collection(db, 'videos'),
+      orderBy('createdAt', 'desc'),
+      limit(50)
+    );
+    const unsubVideos = onSnapshot(
+      videosQuery,
+      (snap) => {
+        const next: CinemaVideo[] = snap.docs.map((d) => {
+          const data = d.data();
+          const createdMs = tsToMs(data.createdAt);
+          return {
+            id: d.id,
+            authorUid: data.authorUid,
+            title: data.title,
+            filmTitle: data.filmTitle,
+            director: data.director || '',
+            caption: data.caption,
+            tags: Array.isArray(data.tags) ? data.tags : [],
+            videoUrl: data.videoUrl || '',
+            posterUrl: data.posterUrl || '',
+            hasLocalBlob: Boolean(data.hasLocalBlob),
+            durationSec: typeof data.durationSec === 'number' ? data.durationSec : 30,
+            aspectLabel: data.aspectLabel || '16:9 Reel',
+            likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
+            commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
+            createdAtLabel: formatRelativeTime(createdMs),
+            createdAtMs: createdMs,
+            isEditorial: false,
+          };
+        });
+        setFirestoreVideos(next);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'videos')
+    );
+
     return () => {
       unsubProfiles();
       unsubFilms();
       unsubReviews();
+      unsubVideos();
     };
   }, []);
 
@@ -300,6 +377,7 @@ export default function App() {
       setFirestoreFollowing({});
       setNotifications([]);
       setFirestoreLikes({});
+      setFirestoreVideoLikes({});
       return;
     }
 
@@ -427,6 +505,33 @@ export default function App() {
     };
   }, [authReady, uid, firestoreReviews]);
 
+  // Check per-video likes for signed-in user on visible Firestore videos
+  useEffect(() => {
+    if (!authReady || !uid || firestoreVideos.length === 0) return;
+    let cancelled = false;
+
+    const checkVideoLikes = async () => {
+      try {
+        const checks = await Promise.all(
+          firestoreVideos.slice(0, 30).map(async (vid) => {
+            const likeSnap = await getDoc(doc(db, 'videos', vid.id, 'likes', uid));
+            return [vid.id, likeSnap.exists()] as const;
+          })
+        );
+        if (!cancelled) {
+          setFirestoreVideoLikes(Object.fromEntries(checks));
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, 'videos/*/likes');
+      }
+    };
+
+    void checkVideoLikes();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, firestoreVideos]);
+
   // --- Merged Catalogs & Maps ---
   const allProfiles = useMemo<Record<string, CinephileProfile>>(() => {
     return { ...CURATED_PROFILES, ...firestoreProfiles };
@@ -450,6 +555,12 @@ export default function App() {
     );
   }, [firestoreReviews, editorialReviews]);
 
+  const allVideos = useMemo<CinemaVideo[]>(() => {
+    return [...firestoreVideos, ...editorialVideos].sort(
+      (a, b) => b.createdAtMs - a.createdAtMs
+    );
+  }, [firestoreVideos, editorialVideos]);
+
   const filmStatsMap = useMemo(() => {
     const stats: Record<string, { avg: number; count: number }> = {};
     const buckets: Record<string, number[]> = {};
@@ -464,7 +575,7 @@ export default function App() {
     return stats;
   }, [allReviews]);
 
-  // Discussion Drawer Comments Listener
+  // Review Discussion Drawer Listener
   const activeCommentReview = useMemo(
     () => allReviews.find((r) => r.id === activeCommentReviewId) || null,
     [allReviews, activeCommentReviewId]
@@ -515,6 +626,57 @@ export default function App() {
     return unsub;
   }, [activeCommentReview, editorialComments]);
 
+  // Video Discussion Drawer Listener
+  const activeCommentVideo = useMemo(
+    () => allVideos.find((v) => v.id === activeCommentVideoId) || null,
+    [allVideos, activeCommentVideoId]
+  );
+
+  useEffect(() => {
+    if (!activeCommentVideo) {
+      setActiveVideoComments([]);
+      return;
+    }
+
+    if (activeCommentVideo.isEditorial) {
+      setActiveVideoComments(editorialVideoComments[activeCommentVideo.id] || []);
+      return;
+    }
+
+    const commentsQ = query(
+      collection(db, 'videos', activeCommentVideo.id, 'comments'),
+      where('videoId', '==', activeCommentVideo.id),
+      limit(50)
+    );
+    const unsub = onSnapshot(
+      commentsQ,
+      (snap) => {
+        const next: VideoComment[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            const ms = tsToMs(data.createdAt);
+            return {
+              id: d.id,
+              videoId: data.videoId,
+              authorUid: data.authorUid,
+              text: data.text,
+              createdAtLabel: formatRelativeTime(ms),
+              createdAtMs: ms,
+            };
+          })
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        setActiveVideoComments(next);
+      },
+      (err) =>
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `videos/${activeCommentVideo.id}/comments`
+        )
+    );
+    return unsub;
+  }, [activeCommentVideo, editorialVideoComments]);
+
   // --- Helpers for Auth Requirement ---
   const requireSignedInProfile = useCallback((): boolean => {
     if (!fbUser || needsOnboarding || !currentProfile) {
@@ -534,17 +696,25 @@ export default function App() {
     [editorialFollows, firestoreFollowing]
   );
 
+  const isLikedVideo = useCallback(
+    (video: CinemaVideo): boolean => {
+      return video.isEditorial
+        ? Boolean(editorialVideoLikes[video.id])
+        : Boolean(firestoreVideoLikes[video.id]);
+    },
+    [editorialVideoLikes, firestoreVideoLikes]
+  );
+
   // --- Auth & Profile Handlers ---
   const handleGoogleSignIn = async () => {
     await signInWithPopup(auth, googleProvider);
-    // onAuthStateChanged handles profile lookup / onboarding check
     const user = auth.currentUser;
     if (user) {
       const snap = await getDoc(doc(db, 'publicProfiles', user.uid));
       if (snap.exists()) {
         setNeedsOnboarding(false);
         setIsAuthModalOpen(false);
-        showToast('Signed in to ReelFrame');
+        showToast('Signed in to Magic Blue');
       } else {
         setNeedsOnboarding(true);
       }
@@ -565,7 +735,7 @@ export default function App() {
 
     batch.set(privateRef, {
       uid: user.uid,
-      email: (user.email || 'member@reelframe.app').slice(0, 254),
+      email: (user.email || 'member@magicblue.app').slice(0, 254),
       role: 'member',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -580,7 +750,7 @@ export default function App() {
       favoriteDirector: payload.favoriteDirector,
       favoriteFilms: [],
       avatarUrl: user.photoURL && user.photoURL.length <= 500 ? user.photoURL : '',
-      avatarGradient: 'from-rose-600 to-slate-700',
+      avatarGradient: 'from-blue-600 to-sky-400',
       followersCount: 0,
       followingCount: 0,
       verified: false,
@@ -593,7 +763,7 @@ export default function App() {
       setNeedsOnboarding(false);
       setIsAuthModalOpen(false);
       setViewedProfileUid(user.uid);
-      showToast(`Welcome to ReelFrame, @${payload.username}`);
+      showToast(`Welcome to Magic Blue, @${payload.username}`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `publicProfiles/${user.uid}`);
     }
@@ -993,10 +1163,213 @@ export default function App() {
     }
   };
 
+  // --- Video Upload, Playback & Social Mutations ---
+  const handlePublishVideo = async (payload: {
+    file: File | null;
+    videoUrl: string;
+    title: string;
+    filmTitle: string;
+    director: string;
+    caption: string;
+    durationSec: number;
+    aspectLabel: string;
+    posterUrl: string;
+  }) => {
+    if (!requireSignedInProfile() || !uid) return;
+
+    const videoId = `vid_${uid.slice(0, 8)}_${Date.now()}`;
+    const hasLocalBlob = Boolean(payload.file);
+
+    if (payload.file) {
+      await saveLocalVideoBlob(videoId, payload.file);
+    }
+
+    const tags = extractHashtags(payload.caption);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'videos', videoId), {
+      authorUid: uid,
+      title: payload.title.slice(0, 140),
+      filmTitle: payload.filmTitle.slice(0, 140),
+      director: payload.director.slice(0, 100),
+      caption: payload.caption.slice(0, 600),
+      tags,
+      videoUrl: payload.videoUrl.slice(0, 500),
+      posterUrl: payload.posterUrl && payload.posterUrl.length <= 500 ? payload.posterUrl : '',
+      hasLocalBlob,
+      durationSec: Math.max(0, Math.min(7200, Math.round(payload.durationSec))),
+      aspectLabel: payload.aspectLabel.slice(0, 30),
+      likesCount: 0,
+      commentsCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      setActiveTab('reels');
+      showToast(`Uploaded "${payload.title}" to Cinema Reels`);
+    } catch (err) {
+      if (hasLocalBlob) {
+        await removeLocalVideoBlob(videoId);
+      }
+      handleFirestoreError(err, OperationType.WRITE, `videos/${videoId}`);
+    }
+  };
+
+  const handleDeleteVideo = async (video: CinemaVideo) => {
+    if (!uid || video.isEditorial) return;
+    try {
+      await deleteDoc(doc(db, 'videos', video.id));
+      if (video.hasLocalBlob) {
+        await removeLocalVideoBlob(video.id);
+      }
+      showToast('Video reel deleted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `videos/${video.id}`);
+    }
+  };
+
+  const handleToggleVideoLike = async (video: CinemaVideo) => {
+    if (video.isEditorial) {
+      const nextLiked = !editorialVideoLikes[video.id];
+      setEditorialVideoLikes((prev) => ({ ...prev, [video.id]: nextLiked }));
+      setEditorialVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id
+            ? {
+                ...v,
+                likesCount: nextLiked ? v.likesCount + 1 : Math.max(0, v.likesCount - 1),
+              }
+            : v
+        )
+      );
+      return;
+    }
+
+    if (!requireSignedInProfile() || !uid) return;
+    const alreadyLiked = Boolean(firestoreVideoLikes[video.id]);
+    const batch = writeBatch(db);
+    const likeRef = doc(db, 'videos', video.id, 'likes', uid);
+    const videoRef = doc(db, 'videos', video.id);
+
+    if (alreadyLiked) {
+      batch.delete(likeRef);
+      batch.update(videoRef, {
+        likesCount: Math.max(0, video.likesCount - 1),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(likeRef, {
+        uid,
+        videoId: video.id,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(videoRef, {
+        likesCount: video.likesCount + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    setFirestoreVideoLikes((prev) => ({ ...prev, [video.id]: !alreadyLiked }));
+    try {
+      await batch.commit();
+    } catch (err) {
+      setFirestoreVideoLikes((prev) => ({ ...prev, [video.id]: alreadyLiked }));
+      handleFirestoreError(err, OperationType.WRITE, `videos/${video.id}/likes/${uid}`);
+    }
+  };
+
+  const handleAddVideoComment = async (video: CinemaVideo, text: string) => {
+    if (!requireSignedInProfile() || !uid) return;
+
+    if (video.isEditorial) {
+      const newComment: VideoComment = {
+        id: `ed_vc_${Date.now()}`,
+        videoId: video.id,
+        authorUid: uid,
+        text,
+        createdAtLabel: 'Just now',
+        createdAtMs: Date.now(),
+      };
+      setEditorialVideoComments((prev) => ({
+        ...prev,
+        [video.id]: [...(prev[video.id] || []), newComment],
+      }));
+      setEditorialVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id ? { ...v, commentsCount: v.commentsCount + 1 } : v
+        )
+      );
+      showToast('Reel comment posted');
+      return;
+    }
+
+    const commentId = `vc_${uid.slice(0, 8)}_${Date.now()}`;
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'videos', video.id, 'comments', commentId), {
+      videoId: video.id,
+      authorUid: uid,
+      text: text.slice(0, 600),
+      createdAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'videos', video.id), {
+      commentsCount: video.commentsCount + 1,
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      showToast('Reel comment posted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `videos/${video.id}/comments/${commentId}`);
+    }
+  };
+
+  const handleDeleteVideoComment = async (video: CinemaVideo, commentId: string) => {
+    if (!uid) return;
+
+    if (video.isEditorial) {
+      setEditorialVideoComments((prev) => ({
+        ...prev,
+        [video.id]: (prev[video.id] || []).filter((c) => c.id !== commentId),
+      }));
+      setEditorialVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id
+            ? { ...v, commentsCount: Math.max(0, v.commentsCount - 1) }
+            : v
+        )
+      );
+      showToast('Comment deleted');
+      return;
+    }
+
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'videos', video.id, 'comments', commentId));
+    batch.update(doc(db, 'videos', video.id), {
+      commentsCount: Math.max(0, video.commentsCount - 1),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      showToast('Comment deleted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `videos/${video.id}/comments/${commentId}`);
+    }
+  };
+
   const handleShareReview = (review: FilmReview) => {
     const shareUrl = `${window.location.origin}/?review=${review.id}`;
     copyToClipboard(shareUrl).then(() => {
       showToast('Review link copied');
+    });
+  };
+
+  const handleShareVideo = (video: CinemaVideo) => {
+    const shareUrl = `${window.location.origin}/?reel=${video.id}`;
+    copyToClipboard(shareUrl).then(() => {
+      showToast('Video reel link copied');
     });
   };
 
@@ -1096,6 +1469,11 @@ export default function App() {
     setIsComposerOpen(true);
   };
 
+  const openVideoUploader = () => {
+    if (!requireSignedInProfile()) return;
+    setIsVideoUploadOpen(true);
+  };
+
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const cleanTag = q.startsWith('#') ? q.slice(1) : q;
@@ -1141,6 +1519,10 @@ export default function App() {
     () => allReviews.filter((r) => r.authorUid === viewedUser.uid),
     [allReviews, viewedUser.uid]
   );
+  const profileVideos = useMemo(
+    () => allVideos.filter((v) => v.authorUid === viewedUser.uid),
+    [allVideos, viewedUser.uid]
+  );
   const bookmarkedReviews = useMemo(
     () => allReviews.filter((r) => Boolean(bookmarkedIds[r.id])),
     [allReviews, bookmarkedIds]
@@ -1174,12 +1556,13 @@ export default function App() {
   );
 
   const navItems: {
-    id: 'home' | 'search' | 'notifications' | 'profile';
+    id: 'home' | 'reels' | 'search' | 'notifications' | 'profile';
     label: string;
     icon: typeof Home;
     badge?: number;
   }[] = [
     { id: 'home', label: 'Screening Feed', icon: Home },
+    { id: 'reels', label: 'Video Reels', icon: VideoIcon, badge: allVideos.length },
     { id: 'search', label: 'Films & Search', icon: Search },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { id: 'profile', label: 'Profile', icon: User },
@@ -1192,24 +1575,24 @@ export default function App() {
     .slice(0, 24);
 
   return (
-    <div className="min-h-screen bg-[#0B0F17] text-slate-100 font-sans selection:bg-rose-500/30 selection:text-rose-200">
+    <div className="min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.16),transparent_58%)] text-slate-100 font-sans selection:bg-sky-500/30 selection:text-sky-200">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-[#0B0F17] border-r border-slate-800/80 flex-col justify-between p-5 z-30">
+      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-[#070D1D]/95 backdrop-blur-xl border-r border-[#1C2B4F] flex-col justify-between p-5 z-30">
         <div className="space-y-6">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
             className="flex items-center gap-3 px-2 group text-left"
           >
-            <div className="w-10 h-10 rounded-xl bg-rose-600 flex items-center justify-center shadow-lg shadow-rose-900/40 group-hover:bg-rose-500 transition-colors">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50 group-hover:scale-105 transition-transform">
               <FilmIcon className="w-5 h-5 text-white" />
             </div>
             <div>
               <span className="block font-display text-xl font-bold text-white tracking-tight">
-                ReelFrame
+                Magic Blue
               </span>
-              <span className="block text-[11px] text-rose-400 font-medium">
-                Cinephile Society
+              <span className="block text-[11px] text-sky-400 font-medium">
+                Cinema & Video Reels
               </span>
             </div>
           </button>
@@ -1237,8 +1620,8 @@ export default function App() {
                   }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors border ${
                     isActive
-                      ? 'bg-rose-600/15 text-rose-400 border-rose-500/30'
-                      : 'text-slate-300 hover:bg-[#121826] hover:text-white border-transparent'
+                      ? 'bg-blue-600/20 text-sky-300 border-sky-400/35 shadow-sm shadow-blue-950/50'
+                      : 'text-slate-300 hover:bg-[#0B1224] hover:text-white border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -1246,7 +1629,13 @@ export default function App() {
                     {item.label}
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-mono font-semibold tabular-nums">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums ${
+                        item.id === 'notifications'
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-[#111C38] text-sky-300 border border-[#1C2B4F]'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -1255,20 +1644,31 @@ export default function App() {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => openComposerForFilm(null)}
-            className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-900/30 transition-colors"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            Log & Review Film
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => openComposerForFilm(null)}
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-900/40 transition-all"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              Log & Review Film
+            </button>
+
+            <button
+              type="button"
+              onClick={openVideoUploader}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-sky-300 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+            >
+              <Upload className="w-4 h-4" />
+              Upload Video Reel
+            </button>
+          </div>
         </div>
 
         {/* Account Footer */}
-        <div className="pt-4 border-t border-slate-800/80">
+        <div className="pt-4 border-t border-[#1C2B4F]">
           {currentProfile ? (
-            <div className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#121826] transition-colors">
+            <div className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#0B1224] transition-colors">
               <Avatar
                 user={currentProfile}
                 size="sm"
@@ -1286,7 +1686,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIsAuthModalOpen(true)}
                 title="Account & Sign Out"
-                className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+                className="p-2 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-[#111C38] transition-colors"
                 aria-label="Account options"
               >
                 <LogOut className="w-4 h-4" />
@@ -1296,9 +1696,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className="w-full py-2.5 px-3.5 rounded-xl bg-[#121826] hover:bg-[#1A2234] border border-slate-800 text-sm font-semibold text-white flex items-center justify-center gap-2 transition-colors"
+              className="w-full py-2.5 px-3.5 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-semibold text-white flex items-center justify-center gap-2 transition-colors"
             >
-              <LogIn className="w-4 h-4 text-rose-400" />
+              <LogIn className="w-4 h-4 text-sky-400" />
               Sign In with Google
             </button>
           )}
@@ -1306,46 +1706,77 @@ export default function App() {
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 bg-[#0B0F17]/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3 flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => setActiveTab('home')}
-          className="flex items-center gap-2.5"
-        >
-          <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center">
-            <FilmIcon className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-display font-bold text-lg text-white tracking-tight">
-            ReelFrame
-          </span>
-        </button>
+      {activeTab !== 'reels' && (
+        <header className="md:hidden sticky top-0 z-30 bg-[#050914]/90 backdrop-blur-md border-b border-[#1C2B4F] px-4 py-3 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            className="flex items-center gap-2.5"
+          >
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow shadow-blue-900/50">
+              <FilmIcon className="w-4 h-4 text-white" />
+            </div>
+            <span className="font-display font-bold text-lg text-white tracking-tight">
+              Magic Blue
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setIsAuthModalOpen(true)}
-          className="px-3 py-1.5 rounded-lg bg-[#121826] border border-slate-800 text-xs font-semibold text-slate-200 hover:border-rose-500/40 flex items-center gap-1.5"
-        >
-          <LogIn className="w-3.5 h-3.5 text-rose-400" />
-          {currentProfile ? `@${currentProfile.username}` : 'Sign In'}
-        </button>
-      </header>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openVideoUploader}
+              className="px-2.5 py-1.5 rounded-lg bg-blue-600/20 border border-sky-400/35 text-xs font-semibold text-sky-300 hover:bg-blue-600 hover:text-white flex items-center gap-1 transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAuthModalOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-[#0B1224] border border-[#1C2B4F] text-xs font-semibold text-slate-200 hover:border-sky-400/50 flex items-center gap-1.5"
+            >
+              <LogIn className="w-3.5 h-3.5 text-sky-400" />
+              {currentProfile ? `@${currentProfile.username}` : 'Sign In'}
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Main Container */}
-      <div className="md:pl-64 min-h-screen flex justify-center">
-        <div className="w-full max-w-5xl flex gap-8 px-3 sm:px-6 pt-4 pb-24 md:py-6">
+      <div
+        className={`md:pl-64 flex justify-center ${
+          activeTab === 'reels'
+            ? 'h-[calc(100dvh-61px)] md:h-screen overflow-hidden'
+            : 'min-h-screen'
+        }`}
+      >
+        <div
+          className={`w-full flex ${
+            activeTab === 'reels'
+              ? 'max-w-3xl h-full p-0 sm:px-6 md:py-4'
+              : 'max-w-5xl gap-8 px-3 sm:px-6 pt-4 pb-24 md:py-6'
+          }`}
+        >
           {/* Center Column */}
-          <main className="flex-1 max-w-2xl mx-auto w-full min-w-0">
+          <main
+            className={
+              activeTab === 'reels'
+                ? 'flex-1 h-full w-full min-w-0'
+                : 'flex-1 max-w-2xl mx-auto w-full min-w-0'
+            }
+          >
             {/* ==================== HOME FEED ==================== */}
             {activeTab === 'home' && (
               <div className="space-y-4">
-                <div className="sticky top-[57px] md:top-0 z-20 bg-[#0B0F17]/95 backdrop-blur-md pb-3 pt-1">
-                  <div className="grid grid-cols-2 p-1 bg-[#121826] border border-slate-800 rounded-xl">
+                <div className="sticky top-[57px] md:top-0 z-20 bg-[#050914]/90 backdrop-blur-md pb-3 pt-1">
+                  <div className="grid grid-cols-2 p-1 bg-[#0B1224] border border-[#1C2B4F] rounded-xl">
                     <button
                       type="button"
                       onClick={() => switchFeedMode('discover')}
-                      className={`py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+                      className={`py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
                         feedMode === 'discover'
-                          ? 'bg-rose-600 text-white shadow'
+                          ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -1355,9 +1786,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => switchFeedMode('following')}
-                      className={`py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+                      className={`py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
                         feedMode === 'following'
-                          ? 'bg-rose-600 text-white shadow'
+                          ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -1367,23 +1798,38 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Quick Review Prompt */}
-                <button
-                  type="button"
-                  onClick={() => openComposerForFilm(null)}
-                  className="w-full bg-[#121826] hover:bg-[#1A2234] border border-slate-800 hover:border-rose-500/40 rounded-2xl p-3.5 flex items-center gap-3 transition-colors text-left group"
-                >
-                  <Avatar user={currentProfile} size="sm" />
-                  <span className="flex-1 text-sm text-slate-400 group-hover:text-slate-200 truncate">
-                    {currentProfile
-                      ? `What did you watch tonight, ${currentProfile.displayName.split(' ')[0]}?`
-                      : 'Sign in to log a film rating and review...'}
-                  </span>
-                  <span className="px-3 py-1.5 rounded-lg bg-rose-600/15 text-rose-400 text-xs font-semibold flex items-center gap-1.5 shrink-0">
-                    <PenLine className="w-3.5 h-3.5" />
-                    Review
-                  </span>
-                </button>
+                {/* Quick Dual Action Card (Review + Upload Video) */}
+                <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 shadow-lg shadow-blue-950/25">
+                  <div
+                    onClick={() => openComposerForFilm(null)}
+                    className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer group"
+                  >
+                    <Avatar user={currentProfile} size="sm" />
+                    <span className="text-sm text-slate-400 group-hover:text-slate-200 truncate">
+                      {currentProfile
+                        ? `What did you watch tonight, ${currentProfile.displayName.split(' ')[0]}?`
+                        : 'Sign in to log a film review or upload a clip...'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openComposerForFilm(null)}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600 text-sky-300 hover:text-white border border-sky-400/30 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                      <PenLine className="w-3.5 h-3.5" />
+                      Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openVideoUploader}
+                      className="px-3 py-1.5 rounded-lg bg-[#111C38] hover:bg-blue-600 text-slate-200 hover:text-white border border-[#1C2B4F] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-sky-400" />
+                      Upload Video
+                    </button>
+                  </div>
+                </div>
 
                 {/* Feed Cards */}
                 {isFeedLoading ? (
@@ -1392,8 +1838,8 @@ export default function App() {
                     <ReviewSkeleton />
                   </div>
                 ) : displayedReviews.length === 0 ? (
-                  <div className="bg-[#121826] border border-slate-800 rounded-2xl p-10 text-center space-y-3">
-                    <Clapperboard className="w-10 h-10 text-slate-600 mx-auto" />
+                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-3">
+                    <Clapperboard className="w-10 h-10 text-sky-400/50 mx-auto" />
                     <h3 className="font-display text-lg font-semibold text-white">
                       Your Following feed is quiet
                     </h3>
@@ -1403,7 +1849,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => switchFeedMode('discover')}
-                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition-colors"
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors"
                     >
                       Explore Discover
                     </button>
@@ -1454,7 +1900,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleLoadMore}
-                            className="w-full py-3 rounded-xl bg-[#121826] hover:bg-[#1A2234] border border-slate-800 text-sm font-medium text-rose-400 transition-colors"
+                            className="w-full py-3 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-medium text-sky-400 transition-colors"
                           >
                             Load more reviews
                           </button>
@@ -1464,13 +1910,32 @@ export default function App() {
 
                     {!hasMoreReviews && displayedReviews.length > 0 && (
                       <div className="text-center py-6 text-xs text-slate-500 flex items-center justify-center gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-rose-500/80" />
+                        <Sparkles className="w-3.5 h-3.5 text-sky-400/80" />
                         <span>End of the reel — you’re all caught up</span>
                       </div>
                     )}
                   </div>
                 )}
               </div>
+            )}
+
+            {/* ==================== VIDEO REELS (SCROLL UP / DOWN) ==================== */}
+            {activeTab === 'reels' && (
+              <VideoReelFeed
+                videos={allVideos}
+                profiles={allProfiles}
+                currentUid={uid}
+                isFollowingUid={isFollowingUid}
+                isLikedVideo={isLikedVideo}
+                onToggleFollow={handleToggleFollow}
+                onToggleLike={handleToggleVideoLike}
+                onOpenComments={setActiveCommentVideoId}
+                onShare={handleShareVideo}
+                onOpenProfile={openProfile}
+                onTagClick={openHashtagSearch}
+                onDeleteVideo={handleDeleteVideo}
+                onOpenUpload={openVideoUploader}
+              />
             )}
 
             {/* ==================== FILMS & SEARCH ==================== */}
@@ -1484,13 +1949,13 @@ export default function App() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search films, directors, @cinephiles, or #tags..."
-                      className="w-full bg-[#121826] border border-slate-800 focus:border-rose-500 focus:outline-none rounded-xl pl-12 pr-10 py-3.5 text-sm text-white placeholder-slate-500"
+                      className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl pl-12 pr-10 py-3.5 text-sm text-white placeholder-slate-500"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
                         aria-label="Clear search"
                       >
                         <X className="w-4 h-4" />
@@ -1513,8 +1978,8 @@ export default function App() {
                           }}
                           className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                             active
-                              ? 'bg-rose-600 text-white border-rose-500 font-semibold'
-                              : 'bg-[#121826] text-slate-300 border-slate-800 hover:border-rose-500/40 hover:text-rose-300'
+                              ? 'bg-blue-600 text-white border-sky-400 font-semibold'
+                              : 'bg-[#0B1224] text-slate-300 border-[#1C2B4F] hover:border-sky-400/50 hover:text-sky-300'
                           }`}
                         >
                           #{tag}
@@ -1539,8 +2004,8 @@ export default function App() {
                         }
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                           searchFilter === tab.id
-                            ? 'bg-rose-600/15 text-rose-400 border-rose-500/30'
-                            : 'bg-[#121826] text-slate-400 border-slate-800 hover:text-white'
+                            ? 'bg-blue-600/20 text-sky-300 border-sky-400/40'
+                            : 'bg-[#0B1224] text-slate-400 border-[#1C2B4F] hover:text-white'
                         }`}
                       >
                         {tab.label}
@@ -1556,7 +2021,7 @@ export default function App() {
                       Film Catalog
                     </h2>
                     {searchResults.films.length === 0 ? (
-                      <p className="text-sm text-slate-500 bg-[#121826] border border-slate-800 rounded-xl p-5 text-center">
+                      <p className="text-sm text-slate-500 bg-[#0B1224] border border-[#1C2B4F] rounded-xl p-5 text-center">
                         No films matching "{searchQuery}".
                       </p>
                     ) : (
@@ -1567,12 +2032,12 @@ export default function App() {
                           return (
                             <div
                               key={film.id}
-                              className="bg-[#121826] border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden flex flex-col group transition-colors"
+                              className="bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/40 rounded-xl overflow-hidden flex flex-col group transition-colors"
                             >
                               <button
                                 type="button"
                                 onClick={() => setActiveFilmId(film.id)}
-                                className="relative aspect-[3/4] w-full overflow-hidden bg-[#0B0F17] text-left"
+                                className="relative aspect-[3/4] w-full overflow-hidden bg-[#050914] text-left"
                               >
                                 <FilmPosterImage
                                   posterUrl={film.posterUrl}
@@ -1587,7 +2052,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setActiveFilmId(film.id)}
-                                    className="font-display text-sm font-semibold text-white hover:text-rose-400 text-left line-clamp-1 transition-colors"
+                                    className="font-display text-sm font-semibold text-white hover:text-sky-400 text-left line-clamp-1 transition-colors"
                                   >
                                     {film.title}
                                   </button>
@@ -1595,7 +2060,7 @@ export default function App() {
                                     <span className="font-mono">{film.year}</span> · {film.director}
                                   </p>
                                 </div>
-                                <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
+                                <div className="flex items-center justify-between pt-1 border-t border-[#1C2B4F]/80">
                                   <span className="font-mono text-xs text-amber-400 tabular-nums">
                                     {stat ? `★ ${stat.avg.toFixed(1)}` : 'Unrated'}
                                   </span>
@@ -1604,7 +2069,7 @@ export default function App() {
                                     onClick={() => handleToggleWatchlist(film)}
                                     className={`text-xs font-medium transition-colors ${
                                       inWatchlist
-                                        ? 'text-rose-400'
+                                        ? 'text-sky-400'
                                         : 'text-slate-400 hover:text-white'
                                     }`}
                                     aria-label={
@@ -1630,7 +2095,7 @@ export default function App() {
                       Cinephiles
                     </h2>
                     {searchResults.people.length === 0 ? (
-                      <p className="text-sm text-slate-500 bg-[#121826] border border-slate-800 rounded-xl p-5 text-center">
+                      <p className="text-sm text-slate-500 bg-[#0B1224] border border-[#1C2B4F] rounded-xl p-5 text-center">
                         No members found matching "{searchQuery}".
                       </p>
                     ) : (
@@ -1640,7 +2105,7 @@ export default function App() {
                           return (
                             <div
                               key={u.uid}
-                              className="bg-[#121826] border border-slate-800 hover:border-slate-700 rounded-xl p-3.5 flex items-center justify-between gap-3 transition-colors"
+                              className="bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/40 rounded-xl p-3.5 flex items-center justify-between gap-3 transition-colors"
                             >
                               <div
                                 onClick={() => openProfile(u.uid)}
@@ -1653,7 +2118,7 @@ export default function App() {
                                       {u.displayName}
                                     </p>
                                     {u.verified && (
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                                     )}
                                   </div>
                                   <p className="text-xs text-slate-400 truncate font-mono">
@@ -1669,8 +2134,8 @@ export default function App() {
                                 onClick={() => handleToggleFollow(u.uid)}
                                 className={`shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                                   following
-                                    ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 border-slate-700'
-                                    : 'bg-rose-600 text-white hover:bg-rose-500 border-rose-500'
+                                    ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
+                                    : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
                                 }`}
                               >
                                 {following ? 'Following' : 'Follow'}
@@ -1690,7 +2155,7 @@ export default function App() {
                       Matching Reviews
                     </h2>
                     {searchResults.reviews.length === 0 ? (
-                      <p className="text-sm text-slate-500 bg-[#121826] border border-slate-800 rounded-xl p-5 text-center">
+                      <p className="text-sm text-slate-500 bg-[#0B1224] border border-[#1C2B4F] rounded-xl p-5 text-center">
                         No reviews found matching "{searchQuery}".
                       </p>
                     ) : (
@@ -1744,7 +2209,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={markAllNotificationsRead}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600/15 hover:bg-rose-600/25 text-rose-400 text-xs font-semibold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-sky-300 text-xs font-semibold transition-colors"
                     >
                       <Check className="w-3.5 h-3.5" />
                       Mark all read
@@ -1753,31 +2218,31 @@ export default function App() {
                 </div>
 
                 {!currentProfile ? (
-                  <div className="bg-[#121826] border border-slate-800 rounded-2xl p-8 text-center space-y-3">
-                    <Bell className="w-9 h-9 text-slate-600 mx-auto" />
+                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-8 text-center space-y-3">
+                    <Bell className="w-9 h-9 text-sky-400/50 mx-auto" />
                     <p className="text-sm text-slate-300">
                       Sign in with Google to receive live alerts when fellow cinephiles like or reply to your reviews.
                     </p>
                     <button
                       type="button"
                       onClick={() => setIsAuthModalOpen(true)}
-                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition-colors"
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors"
                     >
                       Sign In
                     </button>
                   </div>
                 ) : notifications.length === 0 ? (
-                  <div className="bg-[#121826] border border-slate-800 rounded-2xl p-10 text-center space-y-2">
-                    <Bell className="w-9 h-9 text-slate-600 mx-auto" />
+                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-2">
+                    <Bell className="w-9 h-9 text-sky-400/50 mx-auto" />
                     <p className="text-sm font-medium text-slate-300">
                       No notifications yet
                     </p>
                     <p className="text-xs text-slate-500">
-                      Publish a review or join a film discussion to start connecting.
+                      Publish a review or upload a video reel to start connecting.
                     </p>
                   </div>
                 ) : (
-                  <div className="bg-[#121826] border border-slate-800 rounded-2xl divide-y divide-slate-800/80 overflow-hidden">
+                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl divide-y divide-[#1C2B4F]/80 overflow-hidden">
                     {notifications.map((n) => {
                       const actor = allProfiles[n.actorUid] || {
                         uid: n.actorUid,
@@ -1803,8 +2268,8 @@ export default function App() {
                               setActiveCommentReviewId(reviewRef.id);
                             }
                           }}
-                          className={`p-4 flex items-center gap-3.5 cursor-pointer transition-colors hover:bg-slate-800/50 ${
-                            !n.read ? 'bg-rose-500/[0.06]' : ''
+                          className={`p-4 flex items-center gap-3.5 cursor-pointer transition-colors hover:bg-[#111C38]/70 ${
+                            !n.read ? 'bg-blue-600/10' : ''
                           }`}
                         >
                           <Avatar user={actor} size="md" />
@@ -1820,7 +2285,7 @@ export default function App() {
                             </p>
                           </div>
                           {reviewRef && (
-                            <div className="w-10 aspect-[3/4] rounded overflow-hidden border border-slate-800 shrink-0">
+                            <div className="w-10 aspect-[3/4] rounded overflow-hidden border border-[#1C2B4F] shrink-0">
                               <FilmPosterImage
                                 posterUrl={reviewRef.posterUrl}
                                 title={reviewRef.filmTitle}
@@ -1829,7 +2294,7 @@ export default function App() {
                             </div>
                           )}
                           {!n.read && (
-                            <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                            <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
                           )}
                         </div>
                       );
@@ -1842,23 +2307,23 @@ export default function App() {
             {/* ==================== PROFILE ==================== */}
             {activeTab === 'profile' && (
               <div className="space-y-5">
-                <div className="bg-[#121826] border border-slate-800 rounded-2xl overflow-hidden shadow-xl shadow-black/25">
-                  <div className="h-24 bg-gradient-to-r from-rose-950/70 via-[#1A2234] to-[#0B0F17] border-b border-slate-800/80" />
+                <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl overflow-hidden shadow-xl shadow-blue-950/40">
+                  <div className="h-24 bg-gradient-to-r from-blue-900/80 via-[#111C38] to-sky-900/50 border-b border-[#1C2B4F]" />
                   <div className="px-5 pb-5">
                     <div className="flex items-end justify-between -mt-10 mb-3.5 gap-3">
                       <Avatar
                         user={viewedUser}
                         size="lg"
-                        className="ring-4 ring-[#121826]"
+                        className="ring-4 ring-[#0B1224]"
                       />
                       <div className="flex items-center gap-2 pb-1">
                         {isViewingOwnProfile ? (
                           <button
                             type="button"
                             onClick={() => setIsEditProfileOpen(true)}
-                            className="px-4 py-2 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                            className="px-4 py-2 rounded-xl bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
                           >
-                            <Edit3 className="w-3.5 h-3.5 text-rose-400" />
+                            <Edit3 className="w-3.5 h-3.5 text-sky-400" />
                             Edit Profile
                           </button>
                         ) : (
@@ -1867,8 +2332,8 @@ export default function App() {
                             onClick={() => handleToggleFollow(viewedUser.uid)}
                             className={`px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 border transition-colors ${
                               isFollowingUid(viewedUser.uid)
-                                ? 'bg-slate-800 text-slate-200 hover:bg-slate-700 border-slate-700'
-                                : 'bg-rose-600 text-white hover:bg-rose-500 border-rose-500'
+                                ? 'bg-[#111C38] text-slate-200 hover:bg-[#16254A] border-[#1C2B4F]'
+                                : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
                             }`}
                           >
                             {isFollowingUid(viewedUser.uid) ? (
@@ -1893,7 +2358,7 @@ export default function App() {
                           {viewedUser.displayName}
                         </h1>
                         {viewedUser.verified && (
-                          <CheckCircle2 className="w-4 h-4 text-rose-500" />
+                          <CheckCircle2 className="w-4 h-4 text-sky-400" />
                         )}
                       </div>
                       <p className="font-mono text-xs text-slate-400">
@@ -1910,13 +2375,13 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs text-slate-400">
                       {viewedUser.location && (
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-rose-400" />
+                          <MapPin className="w-3.5 h-3.5 text-sky-400" />
                           {viewedUser.location}
                         </span>
                       )}
                       {viewedUser.favoriteDirector && (
                         <span className="inline-flex items-center gap-1">
-                          <Clapperboard className="w-3.5 h-3.5 text-rose-400" />
+                          <Clapperboard className="w-3.5 h-3.5 text-sky-400" />
                           Favorite Director: {viewedUser.favoriteDirector}
                         </span>
                       )}
@@ -1931,20 +2396,26 @@ export default function App() {
                       </p>
                     )}
 
-                    <div className="grid grid-cols-3 gap-2 mt-5 pt-4 border-t border-slate-800/80 text-center">
-                      <div className="bg-[#0B0F17]/70 rounded-xl py-2.5">
+                    <div className="grid grid-cols-4 gap-2 mt-5 pt-4 border-t border-[#1C2B4F]/80 text-center">
+                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
                         <p className="font-mono text-base font-bold text-white tabular-nums">
                           {profileReviews.length}
                         </p>
                         <p className="text-[11px] text-slate-400">Reviews</p>
                       </div>
-                      <div className="bg-[#0B0F17]/70 rounded-xl py-2.5">
+                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
+                        <p className="font-mono text-base font-bold text-white tabular-nums">
+                          {profileVideos.length}
+                        </p>
+                        <p className="text-[11px] text-slate-400">Reels</p>
+                      </div>
+                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
                         <p className="font-mono text-base font-bold text-white tabular-nums">
                           {viewedUser.followersCount.toLocaleString()}
                         </p>
                         <p className="text-[11px] text-slate-400">Followers</p>
                       </div>
-                      <div className="bg-[#0B0F17]/70 rounded-xl py-2.5">
+                      <div className="bg-[#050914]/75 rounded-xl py-2.5 border border-[#1C2B4F]/50">
                         <p className="font-mono text-base font-bold text-white tabular-nums">
                           {viewedUser.followingCount}
                         </p>
@@ -1956,17 +2427,28 @@ export default function App() {
 
                 {/* Section Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-1 bg-[#121826] border border-slate-800 p-1 rounded-xl">
+                  <div className="flex flex-wrap items-center gap-1 bg-[#0B1224] border border-[#1C2B4F] p-1 rounded-xl">
                     <button
                       type="button"
                       onClick={() => setProfileSection('reviews')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                         profileSection === 'reviews'
-                          ? 'bg-rose-600 text-white'
+                          ? 'bg-blue-600 text-white'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
                       Reviews ({profileReviews.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileSection('reels')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        profileSection === 'reels'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      Reels ({profileVideos.length})
                     </button>
                     {isViewingOwnProfile && (
                       <>
@@ -1975,7 +2457,7 @@ export default function App() {
                           onClick={() => setProfileSection('watchlist')}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                             profileSection === 'watchlist'
-                              ? 'bg-rose-600 text-white'
+                              ? 'bg-blue-600 text-white'
                               : 'text-slate-400 hover:text-white'
                           }`}
                         >
@@ -1986,7 +2468,7 @@ export default function App() {
                           onClick={() => setProfileSection('bookmarks')}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
                             profileSection === 'bookmarks'
-                              ? 'bg-rose-600 text-white'
+                              ? 'bg-blue-600 text-white'
                               : 'text-slate-400 hover:text-white'
                           }`}
                         >
@@ -1997,14 +2479,14 @@ export default function App() {
                     )}
                   </div>
 
-                  {profileSection !== 'watchlist' && (
-                    <div className="flex items-center gap-1 bg-[#121826] border border-slate-800 p-1 rounded-xl">
+                  {profileSection !== 'watchlist' && profileSection !== 'reels' && (
+                    <div className="flex items-center gap-1 bg-[#0B1224] border border-[#1C2B4F] p-1 rounded-xl">
                       <button
                         type="button"
                         onClick={() => setProfileLayout('grid')}
                         className={`p-1.5 rounded-lg transition-colors ${
                           profileLayout === 'grid'
-                            ? 'bg-slate-800 text-rose-400'
+                            ? 'bg-[#111C38] text-sky-400'
                             : 'text-slate-400 hover:text-white'
                         }`}
                         aria-label="Poster grid view"
@@ -2016,7 +2498,7 @@ export default function App() {
                         onClick={() => setProfileLayout('list')}
                         className={`p-1.5 rounded-lg transition-colors ${
                           profileLayout === 'list'
-                            ? 'bg-slate-800 text-rose-400'
+                            ? 'bg-[#111C38] text-sky-400'
                             : 'text-slate-400 hover:text-white'
                         }`}
                         aria-label="List view"
@@ -2028,10 +2510,66 @@ export default function App() {
                 </div>
 
                 {/* Profile Content */}
-                {isViewingOwnProfile && profileSection === 'watchlist' ? (
+                {profileSection === 'reels' ? (
+                  profileVideos.length === 0 ? (
+                    <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-3">
+                      <VideoIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
+                      <p className="text-sm font-medium text-slate-300">
+                        No video reels uploaded yet
+                      </p>
+                      {isViewingOwnProfile && (
+                        <button
+                          type="button"
+                          onClick={openVideoUploader}
+                          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                        >
+                          Upload Video Reel
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {profileVideos.map((vid) => (
+                        <button
+                          key={vid.id}
+                          type="button"
+                          onClick={() => setActiveTab('reels')}
+                          className="group bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/50 rounded-xl overflow-hidden text-left transition-colors"
+                        >
+                          <div className="relative aspect-video bg-[#050914] overflow-hidden">
+                            {vid.posterUrl ? (
+                              <img
+                                src={vid.posterUrl}
+                                alt={vid.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-[#111C38]">
+                                <VideoIcon className="w-8 h-8 text-sky-400/60" />
+                              </div>
+                            )}
+                            <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                              <div className="w-10 h-10 rounded-full bg-blue-600/90 flex items-center justify-center">
+                                <Play className="w-4 h-4 text-white fill-white ml-0.5" />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="p-3 space-y-1">
+                            <p className="font-display text-sm font-semibold text-white line-clamp-1 group-hover:text-sky-400 transition-colors">
+                              {vid.title}
+                            </p>
+                            <p className="text-xs text-slate-400 truncate">
+                              {vid.filmTitle} · {vid.likesCount} likes
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )
+                ) : isViewingOwnProfile && profileSection === 'watchlist' ? (
                   watchlistEntries.length === 0 ? (
-                    <div className="bg-[#121826] border border-slate-800 rounded-2xl p-10 text-center space-y-2">
-                      <FilmIcon className="w-8 h-8 text-slate-600 mx-auto" />
+                    <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-2">
+                      <FilmIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
                       <p className="text-sm font-medium text-slate-300">
                         Your watchlist is empty
                       </p>
@@ -2055,12 +2593,12 @@ export default function App() {
                         return (
                           <div
                             key={item.filmId}
-                            className="bg-[#121826] border border-slate-800 rounded-xl overflow-hidden flex flex-col"
+                            className="bg-[#0B1224] border border-[#1C2B4F] rounded-xl overflow-hidden flex flex-col"
                           >
                             <button
                               type="button"
                               onClick={() => setActiveFilmId(catalogFilm.id)}
-                              className="aspect-[3/4] w-full overflow-hidden bg-[#0B0F17]"
+                              className="aspect-[3/4] w-full overflow-hidden bg-[#050914]"
                             >
                               <FilmPosterImage
                                 posterUrl={item.posterUrl}
@@ -2080,7 +2618,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => handleToggleWatchlist(catalogFilm)}
-                                className="text-xs text-rose-400 hover:text-rose-300 pt-1"
+                                className="text-xs text-sky-400 hover:text-sky-300 pt-1"
                               >
                                 Remove
                               </button>
@@ -2091,8 +2629,8 @@ export default function App() {
                     </div>
                   )
                 ) : activeProfileReviews.length === 0 ? (
-                  <div className="bg-[#121826] border border-slate-800 rounded-2xl p-10 text-center space-y-2">
-                    <Bookmark className="w-8 h-8 text-slate-600 mx-auto" />
+                  <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-10 text-center space-y-2">
+                    <Bookmark className="w-8 h-8 text-sky-400/50 mx-auto" />
                     <p className="text-sm font-medium text-slate-300">
                       {profileSection === 'bookmarks'
                         ? 'No saved reviews yet'
@@ -2106,7 +2644,7 @@ export default function App() {
                         key={review.id}
                         type="button"
                         onClick={() => setActiveCommentReviewId(review.id)}
-                        className="group relative aspect-[3/4] rounded-xl overflow-hidden bg-[#121826] border border-slate-800 text-left focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        className="group relative aspect-[3/4] rounded-xl overflow-hidden bg-[#0B1224] border border-[#1C2B4F] text-left focus:outline-none focus:ring-2 focus:ring-sky-400"
                       >
                         <FilmPosterImage
                           posterUrl={review.posterUrl}
@@ -2159,10 +2697,49 @@ export default function App() {
           </main>
 
           {/* Desktop Right Rail */}
+          {activeTab !== 'reels' && (
           <aside className="hidden xl:block w-80 shrink-0 space-y-5">
             <div className="sticky top-6 space-y-5">
+              {/* Video Reels Spotlight */}
+              <div className="bg-gradient-to-br from-[#0B1224] to-[#111C38] border border-[#1C2B4F] rounded-2xl p-4 space-y-3 shadow-lg shadow-blue-950/30">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <VideoIcon className="w-4 h-4 text-sky-400" />
+                    <h3 className="font-display text-base font-semibold text-white">
+                      Magic Blue Reels
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('reels')}
+                    className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+                  >
+                    Watch reels
+                  </button>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Scroll vertically through scene studies, 35mm restorations, and community video clips.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('reels')}
+                    className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+                  >
+                    Open Reel Feed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openVideoUploader}
+                    className="py-2 px-3 rounded-xl bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-sky-300 text-xs font-semibold transition-colors"
+                  >
+                    Upload
+                  </button>
+                </div>
+              </div>
+
               {/* Featured Screenings */}
-              <div className="bg-[#121826] border border-slate-800 rounded-2xl p-4 space-y-3.5">
+              <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-4 space-y-3.5">
                 <div className="flex items-center justify-between">
                   <h3 className="font-display text-base font-semibold text-white">
                     Curated Program
@@ -2174,7 +2751,7 @@ export default function App() {
                       setSearchQuery('');
                       setActiveTab('search');
                     }}
-                    className="text-xs text-rose-400 hover:text-rose-300 font-medium"
+                    className="text-xs text-sky-400 hover:text-sky-300 font-medium"
                   >
                     All films
                   </button>
@@ -2188,9 +2765,9 @@ export default function App() {
                         key={film.id}
                         type="button"
                         onClick={() => setActiveFilmId(film.id)}
-                        className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#0B0F17]/80 transition-colors text-left group"
+                        className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#050914]/80 transition-colors text-left group"
                       >
-                        <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-slate-800 shrink-0">
+                        <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-[#1C2B4F] shrink-0">
                           <FilmPosterImage
                             posterUrl={film.posterUrl}
                             title={film.title}
@@ -2198,7 +2775,7 @@ export default function App() {
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-display text-sm font-semibold text-white group-hover:text-rose-400 truncate transition-colors">
+                          <p className="font-display text-sm font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
                             {film.title}
                           </p>
                           <p className="text-[11px] text-slate-400 truncate">
@@ -2217,9 +2794,9 @@ export default function App() {
               </div>
 
               {/* Trending Film Tags */}
-              <div className="bg-[#121826] border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
-                  <Hash className="w-4 h-4 text-rose-500" />
+                  <Hash className="w-4 h-4 text-sky-400" />
                   <h3 className="text-sm font-bold text-white">Trending Topics</h3>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -2228,7 +2805,7 @@ export default function App() {
                       key={tag}
                       type="button"
                       onClick={() => openHashtagSearch(tag)}
-                      className="px-2.5 py-1 rounded-lg bg-[#0B0F17] hover:bg-rose-600/15 border border-slate-800 hover:border-rose-500/30 text-xs text-slate-300 hover:text-rose-300 transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] hover:border-sky-400/40 text-xs text-slate-300 hover:text-sky-300 transition-colors"
                     >
                       #{tag}
                     </button>
@@ -2237,7 +2814,7 @@ export default function App() {
               </div>
 
               {/* Featured Cinephiles */}
-              <div className="bg-[#121826] border border-slate-800 rounded-2xl p-4 space-y-3.5">
+              <div className="bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-4 space-y-3.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-white">Cinephiles to Follow</h3>
                   <button
@@ -2247,7 +2824,7 @@ export default function App() {
                       setSearchQuery('');
                       setActiveTab('search');
                     }}
-                    className="text-xs text-rose-400 hover:text-rose-300 font-medium"
+                    className="text-xs text-sky-400 hover:text-sky-300 font-medium"
                   >
                     See all
                   </button>
@@ -2266,7 +2843,7 @@ export default function App() {
                         >
                           <Avatar user={u} size="sm" />
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white group-hover:text-rose-400 truncate transition-colors">
+                            <p className="text-xs font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
                               {u.displayName}
                             </p>
                             <p className="font-mono text-[11px] text-slate-400 truncate">
@@ -2279,8 +2856,8 @@ export default function App() {
                           onClick={() => handleToggleFollow(u.uid)}
                           className={`shrink-0 px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                             following
-                              ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 border-slate-700'
-                              : 'bg-rose-600/15 text-rose-400 hover:bg-rose-600 hover:text-white border-rose-500/30'
+                              ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
+                              : 'bg-blue-600/20 text-sky-300 hover:bg-blue-600 hover:text-white border-sky-400/35'
                           }`}
                         >
                           {following ? 'Following' : 'Follow'}
@@ -2292,12 +2869,26 @@ export default function App() {
               </div>
             </div>
           </aside>
+          )}
         </div>
       </div>
 
+      {/* Floating Scroll-Up Button on Feed / Search / Profile */}
+      {showScrollUp && activeTab !== 'reels' && (
+        <button
+          type="button"
+          onClick={scrollToPageTop}
+          className="fixed bottom-20 md:bottom-8 right-5 z-30 px-3.5 py-2.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-semibold shadow-xl shadow-blue-950/60 border border-sky-300/30 flex items-center gap-1.5 transition-all"
+          aria-label="Scroll back to top"
+        >
+          <ArrowUp className="w-4 h-4" />
+          <span>Scroll Up</span>
+        </button>
+      )}
+
       {/* Mobile Bottom Navigation */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0B0F17]/95 backdrop-blur-md border-t border-slate-800/90 px-2 py-1.5"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#050914]/95 backdrop-blur-md border-t border-[#1C2B4F] px-2 py-1.5"
         aria-label="Mobile navigation"
       >
         <div className="grid grid-cols-5 items-center max-w-md mx-auto">
@@ -2305,7 +2896,7 @@ export default function App() {
             type="button"
             onClick={() => setActiveTab('home')}
             className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'home' ? 'text-rose-400' : 'text-slate-400'
+              activeTab === 'home' ? 'text-sky-400' : 'text-slate-400'
             }`}
           >
             <Home className="w-5 h-5" />
@@ -2314,13 +2905,13 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setActiveTab('search')}
+            onClick={() => setActiveTab('reels')}
             className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'search' ? 'text-rose-400' : 'text-slate-400'
+              activeTab === 'reels' ? 'text-sky-400' : 'text-slate-400'
             }`}
           >
-            <Search className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium">Films</span>
+            <VideoIcon className="w-5 h-5" />
+            <span className="text-[10px] mt-0.5 font-medium">Reels</span>
           </button>
 
           <button
@@ -2329,27 +2920,20 @@ export default function App() {
             className="flex flex-col items-center py-1 rounded-xl text-white"
             aria-label="Log film review"
           >
-            <div className="w-10 h-10 rounded-xl bg-rose-600 flex items-center justify-center shadow-lg shadow-rose-900/40">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50">
               <Plus className="w-5 h-5" />
             </div>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveTab('notifications')}
-            className={`relative flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'notifications' ? 'text-rose-400' : 'text-slate-400'
+            onClick={() => setActiveTab('search')}
+            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'search' ? 'text-sky-400' : 'text-slate-400'
             }`}
           >
-            <div className="relative">
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono font-bold flex items-center justify-center">
-                  {unreadCount}
-                </span>
-              )}
-            </div>
-            <span className="text-[10px] mt-0.5 font-medium">Alerts</span>
+            <Search className="w-5 h-5" />
+            <span className="text-[10px] mt-0.5 font-medium">Films</span>
           </button>
 
           <button
@@ -2363,7 +2947,7 @@ export default function App() {
             }}
             className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
               activeTab === 'profile' && isViewingOwnProfile
-                ? 'text-rose-400'
+                ? 'text-sky-400'
                 : 'text-slate-400'
             }`}
           >
@@ -2403,6 +2987,14 @@ export default function App() {
         />
       )}
 
+      {isVideoUploadOpen && (
+        <UploadVideoModal
+          films={allFilms}
+          onClose={() => setIsVideoUploadOpen(false)}
+          onPublish={handlePublishVideo}
+        />
+      )}
+
       {isEditProfileOpen && currentProfile && (
         <EditProfileModal
           profile={currentProfile}
@@ -2439,10 +3031,25 @@ export default function App() {
         />
       )}
 
+      {activeCommentVideo && (
+        <VideoDiscussionDrawer
+          video={activeCommentVideo}
+          comments={activeVideoComments}
+          profiles={allProfiles}
+          currentUid={uid}
+          currentProfile={currentProfile}
+          onClose={() => setActiveCommentVideoId(null)}
+          onAddComment={handleAddVideoComment}
+          onDeleteComment={handleDeleteVideoComment}
+          onOpenProfile={openProfile}
+          onRequestAuth={() => setIsAuthModalOpen(true)}
+        />
+      )}
+
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#1A2234] border border-rose-500/40 text-white text-xs sm:text-sm font-medium shadow-2xl flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-rose-400 shrink-0" />
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#0B1224] border border-sky-400/40 text-white text-xs sm:text-sm font-medium shadow-2xl shadow-blue-950/60 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}

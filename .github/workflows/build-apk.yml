@@ -1,0 +1,75 @@
+name: Build & Release Magic Blue APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies and build web bundle
+        run: |
+          npm install --legacy-peer-deps
+          npm run build
+          npx cap sync android
+
+      - name: Build Debug & Signed Release APKs
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease --no-daemon
+          mkdir -p ../release-apks
+          TAG_VER="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            TAG_VER="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk "../release-apks/MagicBlue-${TAG_VER}-debug.apk"
+          KEYSTORE_PATH="/tmp/magicblue-release.keystore"
+          keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -alias magicblue -keyalg RSA -keysize 2048 -validity 10000 -storepass magicblue123 -keypass magicblue123 -dname "CN=Magic Blue, OU=Cinema, O=Magic Blue, L=Mumbai, ST=MH, C=IN"
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk /tmp/app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign --ks "$KEYSTORE_PATH" --ks-pass pass:magicblue123 --key-pass pass:magicblue123 --ks-key-alias magicblue --out "../release-apks/MagicBlue-${TAG_VER}-release.apk" /tmp/app-release-aligned.apk
+          ls -lh ../release-apks
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: magic-blue-apks
+          path: release-apks/*.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && format('Magic Blue {0}', github.ref_name) || format('Magic Blue v1.0.{0}', github.run_number) }}
+          body: |
+            Automated Android APK build for **Magic Blue**.
+            - Signed Release APK (`-release.apk`)
+            - Debug APK (`-debug.apk`)
+          files: release-apks/*.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

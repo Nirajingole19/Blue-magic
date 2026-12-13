@@ -18,7 +18,11 @@ export class ErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     let readable = error.message || 'An unexpected error occurred.';
     try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string; path?: string };
+      const parsed = JSON.parse(error.message) as {
+        error?: string;
+        operationType?: string;
+        path?: string;
+      };
       if (parsed?.error) {
         readable = `${parsed.error}${parsed.path ? ` (${parsed.operationType} on ${parsed.path})` : ''}`;
       }
@@ -31,10 +35,10 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#0B0F17] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#121826] border border-slate-800 rounded-2xl p-6 space-y-4 text-center shadow-2xl">
-            <div className="w-12 h-12 rounded-xl bg-rose-600/15 border border-rose-500/30 flex items-center justify-center mx-auto">
-              <Film className="w-6 h-6 text-rose-500" />
+        <div className="min-h-screen bg-[#050914] text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#0B1224] border border-[#1C2B4F] rounded-2xl p-6 space-y-4 text-center shadow-2xl">
+            <div className="w-12 h-12 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center mx-auto">
+              <Film className="w-6 h-6 text-sky-400" />
             </div>
             <div className="space-y-1.5">
               <h2 className="text-xl font-display font-semibold text-white">
@@ -47,10 +51,10 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors"
             >
               <RotateCcw className="w-4 h-4" />
-              Reload ReelFrame
+              Reload Magic Blue
             </button>
           </div>
         </div>

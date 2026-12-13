@@ -1,0 +1,12 @@
+{
+  "appId": "app.magicblue.cinema",
+  "appName": "Magic Blue",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#050914"
+  }
+}

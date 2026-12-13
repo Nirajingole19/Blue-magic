@@ -1,29 +1,45 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Playfair Display", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-cinema-canvas: #0B0F17;
-  --color-cinema-surface: #121826;
-  --color-cinema-elevated: #1A2234;
-  --color-cinema-border: #1F2937;
-  --color-cinema-crimson: #E11D48;
-  --color-cinema-crimson-bright: #F43F5E;
-  --color-cinema-star: #F59E0B;
+  --color-magic-canvas: #050914;
+  --color-magic-surface: #0B1224;
+  --color-magic-elevated: #111C38;
+  --color-magic-border: #1C2B4F;
+  --color-magic-blue: #2563EB;
+  --color-magic-cyan: #38BDF8;
+  --color-magic-star: #F59E0B;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #0B0F17;
+    background-color: #050914;
     color: #F8FAFC;
   }
 
   h1, h2, .font-display {
     font-family: var(--font-display);
   }
+}
+
+@keyframes reelPan {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.5%, -1.5%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-reel-pan {
+  animation: reelPan 14s ease-in-out infinite;
 }
 
 .no-scrollbar::-webkit-scrollbar {

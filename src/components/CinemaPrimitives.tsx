@@ -3,7 +3,7 @@ import { Clapperboard, Star } from 'lucide-react';
 import type { CinephileProfile } from '../types/cinema';
 
 export function getInitials(name?: string): string {
-  return (name || 'C')
+  return (name || 'M')
     .split(' ')
     .filter(Boolean)
     .map((w) => w[0])
@@ -58,7 +58,7 @@ export function Avatar({
     lg: 'w-20 h-20 text-2xl',
   }[size];
 
-  const gradient = user?.avatarGradient || 'from-rose-600 to-slate-700';
+  const gradient = user?.avatarGradient || 'from-blue-600 to-sky-500';
 
   const content = user?.avatarUrl ? (
     <img
@@ -77,7 +77,7 @@ export function Avatar({
   if (!onClick) {
     return (
       <div
-        className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-slate-800 ${sizeClasses} ${className}`}
+        className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-[#1C2B4F] ${sizeClasses} ${className}`}
         aria-label={user?.displayName || 'Cinephile avatar'}
       >
         {content}
@@ -89,7 +89,7 @@ export function Avatar({
     <button
       type="button"
       onClick={onClick}
-      className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-slate-800 cursor-pointer hover:ring-rose-500 transition-all ${sizeClasses} ${className}`}
+      className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-[#1C2B4F] cursor-pointer hover:ring-sky-400 transition-all ${sizeClasses} ${className}`}
       aria-label={user?.displayName || 'Cinephile avatar'}
     >
       {content}
@@ -160,7 +160,7 @@ export function StarRatingPicker({
             onMouseEnter={() => setHovered(star)}
             onMouseLeave={() => setHovered(null)}
             onClick={() => onChange(star)}
-            className="p-1 rounded-lg hover:bg-slate-800/80 transition-transform active:scale-95"
+            className="p-1 rounded-lg hover:bg-[#111C38] transition-transform active:scale-95"
             aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
           >
             <Star
@@ -198,9 +198,9 @@ export function FilmPosterImage({
   if (!posterUrl || failed) {
     return (
       <div
-        className={`bg-gradient-to-br from-[#1A2234] via-[#121826] to-[#0B0F17] border border-slate-800 flex flex-col justify-between p-3 text-left select-none ${className}`}
+        className={`bg-gradient-to-br from-[#111C38] via-[#0B1224] to-[#050914] border border-[#1C2B4F] flex flex-col justify-between p-3 text-left select-none ${className}`}
       >
-        <Clapperboard className="w-4 h-4 text-rose-500/80 shrink-0" />
+        <Clapperboard className="w-4 h-4 text-sky-400/80 shrink-0" />
         <div className="space-y-1">
           <p className="font-display text-xs font-semibold text-white line-clamp-2 leading-snug">
             {title}
@@ -222,7 +222,7 @@ export function FilmPosterImage({
       src={posterUrl}
       alt={title}
       onError={() => setFailed(true)}
-      className={`object-cover bg-[#0B0F17] ${className}`}
+      className={`object-cover bg-[#050914] ${className}`}
       loading="lazy"
     />
   );
@@ -230,21 +230,21 @@ export function FilmPosterImage({
 
 export function ReviewSkeleton() {
   return (
-    <div className="bg-[#121826] border border-slate-800/80 rounded-2xl p-4 space-y-4 animate-pulse">
+    <div className="bg-[#0B1224] border border-[#1C2B4F]/80 rounded-2xl p-4 space-y-4 animate-pulse">
       <div className="flex items-center gap-3">
-        <div className="w-11 h-11 rounded-full bg-slate-800" />
+        <div className="w-11 h-11 rounded-full bg-[#111C38]" />
         <div className="flex-1 space-y-2">
-          <div className="h-3.5 w-36 bg-slate-800 rounded" />
-          <div className="h-2.5 w-24 bg-slate-800/70 rounded" />
+          <div className="h-3.5 w-36 bg-[#111C38] rounded" />
+          <div className="h-2.5 w-24 bg-[#111C38]/70 rounded" />
         </div>
       </div>
       <div className="flex gap-4">
-        <div className="w-24 aspect-[3/4] bg-slate-800/90 rounded-xl shrink-0" />
+        <div className="w-24 aspect-[3/4] bg-[#111C38] rounded-xl shrink-0" />
         <div className="flex-1 space-y-2.5 pt-1">
-          <div className="h-5 w-48 bg-slate-800 rounded" />
-          <div className="h-3 w-32 bg-slate-800/70 rounded" />
-          <div className="h-3 w-full bg-slate-800 rounded mt-3" />
-          <div className="h-3 w-5/6 bg-slate-800/70 rounded" />
+          <div className="h-5 w-48 bg-[#111C38] rounded" />
+          <div className="h-3 w-32 bg-[#111C38]/70 rounded" />
+          <div className="h-3 w-full bg-[#111C38] rounded mt-3" />
+          <div className="h-3 w-5/6 bg-[#111C38]/70 rounded" />
         </div>
       </div>
     </div>
@@ -270,7 +270,7 @@ export function ReviewTextWithTags({
               e.stopPropagation();
               onTagClick(part.slice(1).toLowerCase());
             }}
-            className="text-rose-400 hover:text-rose-300 font-medium hover:underline transition-colors"
+            className="text-sky-400 hover:text-sky-300 font-medium hover:underline transition-colors"
           >
             {part}
           </button>
