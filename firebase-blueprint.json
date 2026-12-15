@@ -33,6 +33,29 @@
         "updatedAt"
       ]
     },
+    "UserPresence": {
+      "title": "UserPresence",
+      "description": "Online/offline and last-seen status for a signed-in user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "online": { "type": "boolean" },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "online", "lastSeen", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "User blocked by the owning account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "targetUid", "createdAt"]
+    },
     "AdminEntry": {
       "title": "AdminEntry",
       "description": "Explicitly granted platform moderator/admin record.",
@@ -252,6 +275,7 @@
         "reviewId": { "type": "string", "maxLength": 128 },
         "postId": { "type": "string", "maxLength": 128 },
         "videoId": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
         "message": { "type": "string", "minLength": 1, "maxLength": 240 },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -318,13 +342,30 @@
     },
     "Conversation": {
       "title": "Conversation",
-      "description": "Private 1-on-1 conversation metadata between two users.",
+      "description": "Private 1-on-1 conversation metadata, unread counters, typing, mute, clear, and hide states.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "participants": { "type": "array" },
         "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastMessageId": { "type": "string", "maxLength": 128 },
+        "lastMessageType": {
+          "type": "string",
+          "enum": ["text", "image", "video", "gif", "audio", "file", "post", "reel"]
+        },
         "lastSenderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unreadP0": { "type": "integer" },
+        "unreadP1": { "type": "integer" },
+        "mutedBy": { "type": "array" },
+        "hiddenBy": { "type": "array" },
+        "clearedAtMsP0": { "type": "integer" },
+        "clearedAtMsP1": { "type": "integer" },
+        "typingP0UntilMs": { "type": "integer" },
+        "typingP1UntilMs": { "type": "integer" },
+        "lastReadAtMsP0": { "type": "integer" },
+        "lastReadAtMsP1": { "type": "integer" },
+        "deliveredAtMsP0": { "type": "integer" },
+        "deliveredAtMsP1": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -332,16 +373,61 @@
     },
     "DirectMessage": {
       "title": "DirectMessage",
-      "description": "Private direct message inside a conversation.",
+      "description": "Private rich direct message inside a conversation (text, media, voice, GIF, shared post/reel).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "type": {
+          "type": "string",
+          "enum": ["text", "image", "video", "gif", "audio", "file", "post", "reel"]
+        },
+        "text": { "type": "string", "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 600 },
+        "mediaName": { "type": "string", "maxLength": 160 },
+        "mediaMime": { "type": "string", "maxLength": 120 },
+        "mediaSize": { "type": "integer" },
+        "mediaDurationSec": { "type": "integer" },
+        "replyTo": { "type": "object" },
+        "sharedRef": { "type": "object" },
+        "forwardedFromUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "deliveredAt": { "type": "string", "format": "date-time" },
+        "readAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" },
+        "deletedForAll": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "conversationId", "senderUid", "text", "createdAt"]
+    },
+    "MessageReaction": {
+      "title": "MessageReaction",
+      "description": "Emoji reaction by a conversation member on a direct message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "messageId", "uid", "emoji", "createdAt", "updatedAt"]
+    },
+    "ConversationBlock": {
+      "title": "ConversationBlock",
+      "description": "Per-conversation block marker created by a participant.",
+      "type": "object",
+      "properties": {
+        "blockerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "blockedUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerUid", "blockedUid", "conversationId", "createdAt"]
     },
     "Report": {
       "title": "Report",
@@ -368,6 +454,10 @@
       "schema": { "$ref": "#/entities/PublicProfile" },
       "description": "Public cinephile profiles readable without exposing PII."
     },
+    "/presence/{uid}": {
+      "schema": { "$ref": "#/entities/UserPresence" },
+      "description": "User online/offline and last-seen presence status."
+    },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminEntry" },
       "description": "Platform admin/moderator allowlist."
@@ -387,6 +477,10 @@
     "/users/{uid}/following/{targetUid}": {
       "schema": { "$ref": "#/entities/FollowEdge" },
       "description": "Cinephiles followed by the owning user."
+    },
+    "/users/{uid}/blocked/{targetUid}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Users blocked by the owning account."
     },
     "/films/{filmId}": {
       "schema": { "$ref": "#/entities/Film" },
@@ -439,6 +533,14 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/DirectMessage" },
       "description": "Private messages within a conversation."
+    },
+    "/conversations/{conversationId}/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/MessageReaction" },
+      "description": "Emoji reactions on direct messages."
+    },
+    "/conversations/{conversationId}/blocks/{blockerUid}": {
+      "schema": { "$ref": "#/entities/ConversationBlock" },
+      "description": "Per-conversation block markers enforced by security rules."
     },
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/Report" },

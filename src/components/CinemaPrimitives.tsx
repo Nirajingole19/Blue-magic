@@ -58,7 +58,7 @@ export function Avatar({
     lg: 'w-20 h-20 text-2xl',
   }[size];
 
-  const gradient = user?.avatarGradient || 'from-blue-600 to-sky-500';
+  const gradient = user?.avatarGradient || 'from-blue-600 via-indigo-600 to-violet-600';
 
   const content = user?.avatarUrl ? (
     <img
@@ -78,7 +78,7 @@ export function Avatar({
   if (!onClick) {
     return (
       <div
-        className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-[#1C2B4F] ${sizeClasses} ${className}`}
+        className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-indigo-200 dark:ring-sky-400/35 shadow-sm shadow-blue-900/20 ${sizeClasses} ${className}`}
         aria-label={user?.displayName || 'Cinephile avatar'}
       >
         {content}
@@ -90,7 +90,7 @@ export function Avatar({
     <button
       type="button"
       onClick={onClick}
-      className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-[#1C2B4F] cursor-pointer hover:ring-sky-400 transition-all ${sizeClasses} ${className}`}
+      className={`relative shrink-0 rounded-full overflow-hidden ring-2 ring-indigo-200 dark:ring-sky-400/35 cursor-pointer hover:ring-blue-500 dark:hover:ring-sky-300 transition-all active:scale-95 ${sizeClasses} ${className}`}
       aria-label={user?.displayName || 'Cinephile avatar'}
     >
       {content}
@@ -118,14 +118,14 @@ export function StarRatingDisplay({
             key={star}
             className={`${starSize} ${
               star <= rounded
-                ? 'text-amber-400 fill-amber-400'
-                : 'text-slate-700 fill-transparent'
+                ? 'text-amber-400 fill-amber-400 drop-shadow-[0_0_6px_rgba(245,158,11,0.35)]'
+                : 'text-slate-300 dark:text-slate-700 fill-transparent'
             }`}
           />
         ))}
       </div>
       {showNumeric && (
-        <span className="font-mono text-xs text-slate-300 tabular-nums">
+        <span className="font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums font-medium">
           {Number.isInteger(rating) ? `${rating}/5` : rating.toFixed(1)}
         </span>
       )}
@@ -152,7 +152,7 @@ export function StarRatingPicker({
   };
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 flex-wrap">
       <div className="inline-flex items-center gap-1">
         {[1, 2, 3, 4, 5].map((star) => (
           <button
@@ -161,21 +161,21 @@ export function StarRatingPicker({
             onMouseEnter={() => setHovered(star)}
             onMouseLeave={() => setHovered(null)}
             onClick={() => onChange(star)}
-            className="p-1 rounded-lg hover:bg-[#111C38] transition-transform active:scale-95"
+            className="p-1.5 rounded-xl hover:bg-indigo-100 dark:hover:bg-[#16244D] transition-transform active:scale-95"
             aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
           >
             <Star
               className={`w-6 h-6 transition-colors ${
                 star <= active
                   ? 'text-amber-400 fill-amber-400'
-                  : 'text-slate-600 hover:text-amber-400/60'
+                  : 'text-slate-300 dark:text-slate-600 hover:text-amber-400/60'
               }`}
             />
           </button>
         ))}
       </div>
-      <span className="font-mono text-xs text-slate-300 tabular-nums">
-        {active}/5 · <span className="font-sans text-slate-400">{labels[active]}</span>
+      <span className="font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums">
+        {active}/5 · <span className="font-sans text-slate-500 dark:text-slate-400">{labels[active]}</span>
       </span>
     </div>
   );
@@ -199,15 +199,15 @@ export function FilmPosterImage({
   if (!posterUrl || failed) {
     return (
       <div
-        className={`bg-gradient-to-br from-[#111C38] via-[#0B1224] to-[#050914] border border-[#1C2B4F] flex flex-col justify-between p-3 text-left select-none ${className}`}
+        className={`bg-gradient-to-br from-indigo-100 via-blue-50 to-slate-100 dark:from-[#121E44] dark:via-[#0B1228] dark:to-[#040713] border border-indigo-200 dark:border-sky-400/20 flex flex-col justify-between p-3 text-left select-none ${className}`}
       >
-        <Clapperboard className="w-4 h-4 text-sky-400/80 shrink-0" />
+        <Clapperboard className="w-4 h-4 text-blue-600 dark:text-sky-400/80 shrink-0" />
         <div className="space-y-1">
-          <p className="font-display text-xs font-semibold text-white line-clamp-2 leading-snug">
+          <p className="font-display text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 leading-snug">
             {title}
           </p>
           {(director || year) && (
-            <p className="font-mono text-[10px] text-slate-400 truncate">
+            <p className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
               {year ? `${year}` : ''}
               {year && director ? ' · ' : ''}
               {director || ''}
@@ -224,7 +224,7 @@ export function FilmPosterImage({
       alt={title}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`object-cover bg-[#050914] ${className}`}
+      className={`object-cover bg-slate-100 dark:bg-[#050914] ${className}`}
       loading="lazy"
     />
   );
@@ -232,21 +232,24 @@ export function FilmPosterImage({
 
 export function ReviewSkeleton() {
   return (
-    <div className="bobble-surface p-4 space-y-4 animate-pulse">
-      <div className="flex items-center gap-3">
-        <div className="w-11 h-11 rounded-full bg-[#111C38]" />
-        <div className="flex-1 space-y-2">
-          <div className="h-3.5 w-36 bg-[#111C38] rounded" />
-          <div className="h-2.5 w-24 bg-[#111C38]/70 rounded" />
+    <div className="bobble-surface p-4 sm:p-5 space-y-4 animate-pulse">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-full bg-indigo-100 dark:bg-[#132048]" />
+          <div className="space-y-2">
+            <div className="h-3.5 w-36 bg-indigo-100 dark:bg-[#132048] rounded-full" />
+            <div className="h-2.5 w-24 bg-indigo-50 dark:bg-[#132048]/70 rounded-full" />
+          </div>
         </div>
+        <div className="h-8 w-20 bg-indigo-100 dark:bg-[#132048] rounded-xl" />
       </div>
       <div className="flex gap-4">
-        <div className="w-24 aspect-[3/4] bg-[#111C38] rounded-xl shrink-0" />
+        <div className="w-24 aspect-[3/4] bg-indigo-100 dark:bg-[#132048] rounded-xl shrink-0" />
         <div className="flex-1 space-y-2.5 pt-1">
-          <div className="h-5 w-48 bg-[#111C38] rounded" />
-          <div className="h-3 w-32 bg-[#111C38]/70 rounded" />
-          <div className="h-3 w-full bg-[#111C38] rounded mt-3" />
-          <div className="h-3 w-5/6 bg-[#111C38]/70 rounded" />
+          <div className="h-5 w-48 bg-indigo-100 dark:bg-[#132048] rounded-lg" />
+          <div className="h-3 w-32 bg-indigo-50 dark:bg-[#132048]/70 rounded-lg" />
+          <div className="h-3 w-full bg-indigo-100 dark:bg-[#132048] rounded-lg mt-3" />
+          <div className="h-3 w-5/6 bg-indigo-50 dark:bg-[#132048]/70 rounded-lg" />
         </div>
       </div>
     </div>
@@ -262,7 +265,7 @@ export function ReviewTextWithTags({
 }) {
   const parts = text.split(/(#[a-zA-Z0-9_]+)/g);
   return (
-    <p className="text-slate-200 text-[15px] leading-relaxed whitespace-pre-wrap break-words">
+    <p className="text-slate-700 dark:text-slate-200 text-[15px] leading-relaxed whitespace-pre-wrap break-words">
       {parts.map((part, idx) =>
         part.startsWith('#') ? (
           <button
@@ -272,7 +275,7 @@ export function ReviewTextWithTags({
               e.stopPropagation();
               onTagClick(part.slice(1).toLowerCase());
             }}
-            className="text-sky-400 hover:text-sky-300 font-medium hover:underline transition-colors"
+            className="text-blue-600 dark:text-sky-400 hover:text-indigo-500 dark:hover:text-sky-300 font-medium hover:underline transition-colors"
           >
             {part}
           </button>

@@ -113,24 +113,24 @@ export function CreateHubModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-md p-0 sm:p-4 animate-page-enter"
       onClick={onClose}
     >
       <div
         className="w-full sm:max-w-xl bobble-surface rounded-t-3xl sm:rounded-[28px] max-h-[92vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-indigo-200 dark:border-sky-400/20">
           <div className="flex items-center gap-2.5">
-            <Upload className="w-5 h-5 text-sky-400" />
-            <h2 className="font-display text-xl font-semibold text-white">
+            <Upload className="w-5 h-5 text-blue-600 dark:text-sky-400" />
+            <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-white">
               Create Post
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
             aria-label="Close create dialog"
           >
             <X className="w-5 h-5" />
@@ -145,7 +145,7 @@ export function CreateHubModal({
               onClose();
               onOpenVideoUploader();
             }}
-            className="bobble-btn py-2.5 px-3 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-xs font-semibold text-sky-300 flex items-center justify-center gap-1.5"
+            className="bobble-btn min-h-[42px] py-2.5 px-3 bg-indigo-50/80 dark:bg-[#050914] hover:bg-indigo-100 dark:hover:bg-[#111C38] border border-indigo-200 dark:border-sky-400/20 hover:border-blue-500 dark:hover:border-sky-400/50 text-xs font-semibold text-blue-700 dark:text-sky-300 flex items-center justify-center gap-1.5"
           >
             <VideoIcon className="w-4 h-4" />
             Upload Video
@@ -156,9 +156,9 @@ export function CreateHubModal({
               onClose();
               onOpenReviewComposer();
             }}
-            className="bobble-btn py-2.5 px-3 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5"
+            className="bobble-btn min-h-[42px] py-2.5 px-3 bg-indigo-50/80 dark:bg-[#050914] hover:bg-indigo-100 dark:hover:bg-[#111C38] border border-indigo-200 dark:border-sky-400/20 hover:border-blue-500 dark:hover:border-sky-400/50 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
           >
-            <PenLine className="w-4 h-4 text-sky-400" />
+            <PenLine className="w-4 h-4 text-blue-600 dark:text-sky-400" />
             Film Review
           </button>
           <button
@@ -167,9 +167,9 @@ export function CreateHubModal({
               onClose();
               onOpenAiStudio();
             }}
-            className="bobble-btn py-2.5 px-3 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5"
+            className="bobble-btn min-h-[42px] py-2.5 px-3 bg-indigo-50/80 dark:bg-[#050914] hover:bg-indigo-100 dark:hover:bg-[#111C38] border border-indigo-200 dark:border-sky-400/20 hover:border-purple-500 dark:hover:border-purple-400/50 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
           >
-            <Sparkles className="w-4 h-4 text-sky-400" />
+            <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400" />
             AI Studio
           </button>
         </div>
@@ -178,19 +178,19 @@ export function CreateHubModal({
           onSubmit={handleSubmitPhoto}
           className="flex-1 overflow-y-auto p-5 space-y-4"
         >
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-semibold text-white flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-sky-400" />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-blue-600 dark:text-sky-400" />
               Upload Photo Post
             </p>
-            <div className="inline-flex p-0.5 rounded-xl bg-[#050914] border border-[#1C2B4F]">
+            <div className="inline-flex p-1 rounded-xl bg-indigo-50 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20">
               <button
                 type="button"
                 onClick={() => setSourceMode('file')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold ${
                   sourceMode === 'file'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'neon-cta text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Device File
@@ -200,8 +200,8 @@ export function CreateHubModal({
                 onClick={() => setSourceMode('url')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold ${
                   sourceMode === 'url'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'neon-cta text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Image URL
@@ -222,18 +222,18 @@ export function CreateHubModal({
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="w-full py-8 px-4 rounded-2xl border-2 border-dashed border-[#1C2B4F] hover:border-sky-400/60 bg-[#050914]/60 flex flex-col items-center justify-center gap-2 transition-colors"
+                  className="w-full py-8 px-4 rounded-2xl border-2 border-dashed border-indigo-200 dark:border-sky-400/25 hover:border-blue-500 dark:hover:border-sky-400/60 bg-indigo-50/50 dark:bg-[#050914]/60 flex flex-col items-center justify-center gap-2 transition-colors"
                 >
-                  <ImageIcon className="w-7 h-7 text-sky-400" />
-                  <span className="text-sm font-semibold text-white">
+                  <ImageIcon className="w-7 h-7 text-blue-600 dark:text-sky-400" />
+                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
                     Choose Photo from Device
                   </span>
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
                     JPG, PNG, or WebP up to 25 MB
                   </span>
                 </button>
               ) : (
-                <div className="relative rounded-2xl overflow-hidden border border-[#1C2B4F] bg-black">
+                <div className="relative rounded-2xl overflow-hidden border border-indigo-200 dark:border-sky-400/25 bg-black">
                   <img
                     src={previewUrl}
                     alt="Selected upload preview"
@@ -262,17 +262,17 @@ export function CreateHubModal({
                 onChange={(e) => setImageUrl(e.target.value)}
                 maxLength={500}
                 placeholder="https://example.com/cinema-still.jpg"
-                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+                className="w-full bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
               />
             </div>
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Film Tag (Optional)
             </label>
             <div className="flex items-center gap-2">
-              <FilmIcon className="w-4 h-4 text-sky-400 shrink-0" />
+              <FilmIcon className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
               <input
                 type="text"
                 list="magic-blue-films-list"
@@ -280,7 +280,7 @@ export function CreateHubModal({
                 onChange={(e) => setFilmTitle(e.target.value)}
                 maxLength={140}
                 placeholder="e.g., Nocturne at Platform 9"
-                className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500"
+                className="w-full bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
               />
               <datalist id="magic-blue-films-list">
                 {films.map((f) => (
@@ -291,7 +291,7 @@ export function CreateHubModal({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               Caption
             </label>
             <textarea
@@ -300,24 +300,24 @@ export function CreateHubModal({
               onChange={(e) => setCaption(e.target.value)}
               maxLength={1200}
               placeholder="Share a frame study, behind-the-scenes still, or cinema moment... #35mm #magicblue"
-              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl p-3 text-sm text-white placeholder-slate-500 resize-none"
+              className="w-full bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-xl p-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 resize-none"
             />
           </div>
 
-          {error && <p className="text-xs text-red-400 font-medium">{error}</p>}
+          {error && <p className="text-xs text-red-500 dark:text-red-400 font-medium">{error}</p>}
 
           <div className="flex items-center justify-end gap-2.5 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="bobble-btn px-4 py-2 text-sm text-slate-300 hover:bg-[#111C38]"
+              className="bobble-btn min-h-[42px] px-4 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="bobble-btn px-5 py-2 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 disabled:opacity-50 text-white text-sm font-semibold shadow-lg shadow-blue-900/40"
+              className="bobble-btn neon-cta min-h-[42px] px-5 py-2 disabled:opacity-50 text-white text-sm font-semibold"
             >
               {submitting ? 'Publishing...' : 'Publish Photo'}
             </button>
@@ -376,19 +376,19 @@ export function PostDiscussionDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-md p-0 sm:p-4 animate-page-enter"
       onClick={onClose}
     >
       <div
         className="w-full sm:max-w-lg bobble-surface rounded-t-3xl sm:rounded-[28px] flex flex-col max-h-[88vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-indigo-200 dark:border-sky-400/20">
           <div className="flex items-center gap-2.5">
-            <MessageCircle className="w-5 h-5 text-sky-400" />
-            <h3 className="font-semibold text-white">
+            <MessageCircle className="w-5 h-5 text-blue-600 dark:text-sky-400" />
+            <h3 className="font-semibold text-slate-900 dark:text-white">
               Post Comments{' '}
-              <span className="font-mono text-xs text-slate-400 font-normal tabular-nums">
+              <span className="font-mono text-xs text-slate-500 dark:text-slate-400 font-normal tabular-nums">
                 ({comments.length})
               </span>
             </h3>
@@ -396,18 +396,20 @@ export function PostDiscussionDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
             aria-label="Close comments"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="px-5 py-3 bg-[#050914]/70 border-b border-[#1C2B4F]/80">
-          <p className="text-xs text-sky-400 font-semibold">
+        <div className="px-5 py-3 bg-indigo-50/75 dark:bg-[#050914]/70 border-b border-indigo-200 dark:border-sky-400/20">
+          <p className="text-xs text-blue-600 dark:text-sky-400 font-semibold">
             @{author?.username || 'member'}
           </p>
-          <p className="text-xs text-slate-300 line-clamp-2 mt-0.5">{post.caption}</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">
+            {post.caption}
+          </p>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
@@ -437,11 +439,11 @@ export function PostDiscussionDrawer({
                       onOpenProfile(commenter.uid);
                     }}
                   />
-                  <div className="flex-1 min-w-0 bg-[#050914]/80 border border-[#1C2B4F] rounded-2xl px-3.5 py-2.5">
+                  <div className="flex-1 min-w-0 bobble-subcard px-3.5 py-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-white truncate">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                         {commenter.displayName}{' '}
-                        <span className="text-slate-400 font-normal">
+                        <span className="text-slate-500 dark:text-slate-400 font-normal">
                           @{commenter.username}
                         </span>
                       </span>
@@ -453,7 +455,7 @@ export function PostDiscussionDrawer({
                           <button
                             type="button"
                             onClick={() => onDeleteComment(post, c.id)}
-                            className="text-slate-500 hover:text-sky-400"
+                            className="text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-sky-400"
                             aria-label="Delete comment"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -461,7 +463,9 @@ export function PostDiscussionDrawer({
                         )}
                       </div>
                     </div>
-                    <p className="text-sm text-slate-200 mt-1 break-words">{c.text}</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-200 mt-1 break-words">
+                      {c.text}
+                    </p>
                   </div>
                 </div>
               );
@@ -472,7 +476,7 @@ export function PostDiscussionDrawer({
         {currentUid ? (
           <form
             onSubmit={handleSubmit}
-            className="p-4 border-t border-[#1C2B4F] flex items-center gap-2.5"
+            className="p-4 border-t border-indigo-200 dark:border-sky-400/20 flex items-center gap-2.5"
           >
             <Avatar user={currentProfile} size="sm" />
             <input
@@ -481,24 +485,26 @@ export function PostDiscussionDrawer({
               onChange={(e) => setText(e.target.value)}
               maxLength={600}
               placeholder="Write a comment..."
-              className="flex-1 bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-4 py-2 text-sm text-white placeholder-slate-500"
+              className="flex-1 bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-xl px-4 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
             />
             <button
               type="submit"
               disabled={!text.trim() || submitting}
-              className="bobble-btn p-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white"
+              className="bobble-btn neon-cta min-h-[42px] min-w-[42px] p-2.5 disabled:opacity-40 text-white flex items-center justify-center"
               aria-label="Send comment"
             >
               <Send className="w-4 h-4" />
             </button>
           </form>
         ) : (
-          <div className="p-4 border-t border-[#1C2B4F] flex items-center justify-between gap-3">
-            <p className="text-xs text-slate-400">Sign in to reply.</p>
+          <div className="p-4 border-t border-indigo-200 dark:border-sky-400/20 flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Sign in to reply.
+            </p>
             <button
               type="button"
               onClick={onRequestAuth}
-              className="bobble-btn px-4 py-2 bg-blue-600 text-white text-xs font-semibold"
+              className="bobble-btn neon-cta px-4 py-2 text-white text-xs font-semibold"
             >
               Sign In
             </button>
@@ -532,24 +538,24 @@ export function FollowersModal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-md p-0 sm:p-4 animate-page-enter"
       onClick={onClose}
     >
       <div
         className="w-full sm:max-w-md bobble-surface rounded-t-3xl sm:rounded-[28px] max-h-[80vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-indigo-200 dark:border-sky-400/20">
           <div className="flex items-center gap-2.5">
-            <Users className="w-5 h-5 text-sky-400" />
-            <h3 className="font-display text-lg font-semibold text-white">
+            <Users className="w-5 h-5 text-blue-600 dark:text-sky-400" />
+            <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
               {mode === 'followers' ? 'Followers' : 'Following'} · @{targetUser.username}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
             aria-label="Close list"
           >
             <X className="w-5 h-5" />
@@ -558,7 +564,7 @@ export function FollowersModal({
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
           {users.length === 0 ? (
-            <p className="text-center text-xs text-slate-400 py-8">
+            <p className="text-center text-xs text-slate-500 dark:text-slate-400 py-8">
               {mode === 'followers'
                 ? 'No followers recorded yet.'
                 : 'Not following anyone yet.'}
@@ -570,7 +576,7 @@ export function FollowersModal({
               return (
                 <div
                   key={u.uid}
-                  className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-[#050914]/70 border border-[#1C2B4F]"
+                  className="bobble-subcard flex items-center justify-between gap-2.5 p-2.5"
                 >
                   <div
                     onClick={() => {
@@ -582,14 +588,14 @@ export function FollowersModal({
                     <Avatar user={u} size="sm" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
-                        <p className="text-sm font-semibold text-white truncate">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                           {u.displayName}
                         </p>
                         {u.verified && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
                         )}
                       </div>
-                      <p className="text-[11px] font-mono text-slate-400 truncate">
+                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                         @{u.username}
                       </p>
                     </div>
@@ -604,7 +610,7 @@ export function FollowersModal({
                             onClose();
                             onMessageUser(u.uid);
                           }}
-                          className="bobble-btn p-2 bg-[#111C38] hover:bg-blue-600/25 border border-[#1C2B4F] text-sky-300"
+                          className="bobble-btn min-h-[36px] p-2 bg-white dark:bg-[#111C38] hover:bg-blue-500/15 border border-indigo-200 dark:border-sky-400/20 text-blue-600 dark:text-sky-300"
                           aria-label={`Message ${u.displayName}`}
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
@@ -613,10 +619,10 @@ export function FollowersModal({
                       <button
                         type="button"
                         onClick={() => onToggleFollow(u.uid)}
-                        className={`bobble-btn px-3 py-1.5 text-xs font-semibold border ${
+                        className={`bobble-btn min-h-[36px] px-3 py-1.5 text-xs font-semibold border ${
                           following
-                            ? 'bg-[#111C38] text-slate-300 border-[#1C2B4F]'
-                            : 'bg-blue-600/20 text-sky-300 border-sky-400/35 hover:bg-blue-600 hover:text-white'
+                            ? 'bg-white dark:bg-[#111C38] text-slate-700 dark:text-slate-300 border-indigo-200 dark:border-sky-400/20'
+                            : 'neon-cta text-white border-transparent'
                         }`}
                       >
                         {following ? 'Following' : 'Follow'}
@@ -677,24 +683,24 @@ export function ReportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-md p-0 sm:p-4 animate-page-enter"
       onClick={onClose}
     >
       <div
         className="w-full sm:max-w-md bobble-surface rounded-t-3xl sm:rounded-[28px] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#1C2B4F]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-indigo-200 dark:border-sky-400/20">
           <div className="flex items-center gap-2.5">
-            <Flag className="w-5 h-5 text-amber-400" />
-            <h3 className="font-display text-lg font-semibold text-white">
+            <Flag className="w-5 h-5 text-amber-500 dark:text-amber-400" />
+            <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
               Report {target.targetType}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
             aria-label="Close report dialog"
           >
             <X className="w-5 h-5" />
@@ -702,8 +708,11 @@ export function ReportModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <p className="text-xs text-slate-400 line-clamp-2">
-            Target: <span className="text-white font-medium">{target.targetLabel}</span>
+          <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+            Target:{' '}
+            <span className="text-slate-900 dark:text-white font-medium">
+              {target.targetLabel}
+            </span>
           </p>
 
           <div className="space-y-2">
@@ -714,8 +723,8 @@ export function ReportModal({
                 onClick={() => setReason(preset)}
                 className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium border transition-colors ${
                   reason === preset
-                    ? 'bg-blue-600/20 border-sky-400 text-white'
-                    : 'bg-[#050914] border-[#1C2B4F] text-slate-300 hover:border-sky-400/40'
+                    ? 'bg-blue-500/15 border-blue-500 dark:border-sky-400 text-slate-900 dark:text-white font-semibold'
+                    : 'bg-white/90 dark:bg-[#050914] border-indigo-200 dark:border-sky-400/20 text-slate-700 dark:text-slate-300 hover:border-blue-500 dark:hover:border-sky-400/40'
                 }`}
               >
                 {preset}
@@ -729,21 +738,21 @@ export function ReportModal({
             onChange={(e) => setCustomNote(e.target.value)}
             maxLength={180}
             placeholder="Optional extra details for moderators..."
-            className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl p-3 text-xs text-white placeholder-slate-500 resize-none"
+            className="w-full bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 resize-none"
           />
 
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="bobble-btn px-4 py-2 text-xs text-slate-300 hover:bg-[#111C38]"
+              className="bobble-btn min-h-[40px] px-4 py-2 text-xs text-slate-600 dark:text-slate-300 hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="bobble-btn px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold"
+              className="bobble-btn min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold"
             >
               {submitting ? 'Submitting...' : 'Submit Report'}
             </button>

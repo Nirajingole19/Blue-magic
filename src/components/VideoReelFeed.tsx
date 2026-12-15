@@ -285,10 +285,10 @@ function ReelSlide({
               <button
                 type="button"
                 onClick={() => onToggleFollow(author.uid)}
-                className={`px-3.5 py-1 rounded-lg text-xs font-semibold border transition-colors shrink-0 ${
+                className={`bobble-btn px-3.5 py-1.5 text-xs font-semibold border transition-all shrink-0 ${
                   isFollowing
                     ? 'bg-white/15 border-white/30 text-white'
-                    : 'bg-transparent border-white/60 text-white hover:bg-blue-600 hover:border-blue-500'
+                    : 'neon-cta border-transparent text-white'
                 }`}
               >
                 {isFollowing ? 'Following' : 'Follow'}
@@ -561,15 +561,15 @@ export function VideoReelFeed({
   }, [activeIndex, scrollToIndex]);
 
   return (
-    <div className="relative h-full w-full flex items-center justify-center gap-4">
+    <div className="relative h-full w-full flex items-center justify-center gap-4 animate-page-enter">
       {/* Main Full-Height Reels Stage */}
-      <div className="relative w-full max-w-[440px] h-full sm:rounded-2xl overflow-hidden bg-black sm:border sm:border-[#1C2B4F] shadow-2xl shadow-blue-950/60">
+      <div className="relative w-full max-w-[440px] h-full sm:rounded-[28px] overflow-hidden bg-black sm:border sm:border-indigo-200 dark:sm:border-sky-400/25 shadow-2xl shadow-blue-950/30 dark:shadow-blue-950/75">
         {/* Top Floating Header: +  |  Reels ▾  Friends (avatars) */}
         <div className="absolute top-0 inset-x-0 z-20 px-4 pt-3 pb-8 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-center justify-between pointer-events-none">
           <button
             type="button"
             onClick={onOpenUpload}
-            className="pointer-events-auto p-1.5 rounded-full text-white hover:bg-white/10 transition-colors"
+            className="pointer-events-auto p-2 rounded-full text-white hover:bg-white/15 transition-colors"
             aria-label="Upload video reel"
             title="Upload Video"
           >
@@ -601,7 +601,7 @@ export function VideoReelFeed({
                   <span
                     key={u.uid}
                     className={`w-5 h-5 rounded-full bg-gradient-to-br ${
-                      u.avatarGradient || 'from-blue-600 to-sky-400'
+                      u.avatarGradient || 'from-blue-600 to-purple-500'
                     } ring-1 ring-black text-[9px] font-bold text-white flex items-center justify-center`}
                   >
                     {u.displayName[0]}
@@ -616,12 +616,14 @@ export function VideoReelFeed({
 
         {/* Snap-Scrolling Vertical Reel List */}
         {visibleVideos.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3 bg-[#050914]">
-            <VideoIcon className="w-12 h-12 text-sky-400/50" />
-            <p className="font-display text-lg font-semibold text-white">
+          <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-3 bg-white dark:bg-[#050914]">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500/15 to-purple-500/20 border border-indigo-200 dark:border-sky-400/25 flex items-center justify-center">
+              <VideoIcon className="w-7 h-7 text-blue-600 dark:text-sky-400" />
+            </div>
+            <p className="font-display text-lg font-semibold text-slate-900 dark:text-white">
               {reelTab === 'friends' ? 'No friend reels yet' : 'No video reels yet'}
             </p>
-            <p className="text-sm text-slate-400 max-w-xs">
+            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xs">
               {reelTab === 'friends'
                 ? 'Follow fellow cinephiles or upload your own clip to populate Friends Reels.'
                 : 'Upload your first clip or scene study to launch Magic Blue Reels.'}
@@ -631,7 +633,7 @@ export function VideoReelFeed({
                 <button
                   type="button"
                   onClick={() => setReelTab('all')}
-                  className="px-4 py-2 rounded-xl bg-[#0B1224] border border-[#1C2B4F] text-white text-xs font-semibold"
+                  className="bobble-btn min-h-[40px] px-4 py-2 bg-indigo-50 dark:bg-[#0B1224] border border-indigo-200 dark:border-sky-400/25 text-slate-800 dark:text-white text-xs font-semibold"
                 >
                   View All Reels
                 </button>
@@ -639,7 +641,7 @@ export function VideoReelFeed({
               <button
                 type="button"
                 onClick={onOpenUpload}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                className="bobble-btn neon-cta min-h-[40px] px-4 py-2 text-white text-xs font-semibold"
               >
                 Upload Video
               </button>
@@ -705,13 +707,13 @@ export function VideoReelFeed({
             onClick={() => scrollToIndex(activeIndex - 1)}
             disabled={activeIndex === 0}
             title="Scroll up"
-            className="w-11 h-11 rounded-full bg-[#0B1224] hover:bg-blue-600 disabled:opacity-30 disabled:hover:bg-[#0B1224] border border-[#1C2B4F] text-white flex items-center justify-center transition-colors shadow-lg"
+            className="bobble-surface bobble-btn w-11 h-11 rounded-full hover:border-blue-500 dark:hover:border-sky-400/60 disabled:opacity-30 text-slate-800 dark:text-white flex items-center justify-center shadow-lg"
             aria-label="Scroll up to previous video"
           >
             <ArrowUp className="w-5 h-5" />
           </button>
 
-          <span className="font-mono text-xs text-slate-400 tabular-nums">
+          <span className="font-mono text-xs text-slate-600 dark:text-slate-400 tabular-nums">
             {activeIndex + 1}/{visibleVideos.length}
           </span>
 
@@ -720,7 +722,7 @@ export function VideoReelFeed({
             onClick={() => scrollToIndex(activeIndex + 1)}
             disabled={activeIndex >= visibleVideos.length - 1}
             title="Scroll down"
-            className="w-11 h-11 rounded-full bg-[#0B1224] hover:bg-blue-600 disabled:opacity-30 disabled:hover:bg-[#0B1224] border border-[#1C2B4F] text-white flex items-center justify-center transition-colors shadow-lg"
+            className="bobble-surface bobble-btn w-11 h-11 rounded-full hover:border-blue-500 dark:hover:border-sky-400/60 disabled:opacity-30 text-slate-800 dark:text-white flex items-center justify-center shadow-lg"
             aria-label="Scroll down to next video"
           >
             <ArrowDown className="w-5 h-5" />

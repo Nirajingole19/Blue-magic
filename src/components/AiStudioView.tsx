@@ -158,28 +158,33 @@ export function AiStudioView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-page-enter">
       {/* Studio Header Card */}
-      <div className="bobble-surface p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="bobble-surface p-5 sm:p-6 space-y-5 relative overflow-hidden">
+        <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-gradient-to-br from-blue-600/20 via-indigo-500/15 to-purple-600/20 blur-3xl" />
+
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-bold text-white flex items-center gap-2.5">
-              <Sparkles className="w-5 h-5 text-sky-400" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 dark:bg-sky-400/10 border border-indigo-200 dark:border-sky-400/25 text-[11px] font-semibold text-blue-600 dark:text-sky-300 mb-2">
+              <Sparkles className="w-3.5 h-3.5" />
+              Generative Cinema Engine
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
               AI Studio
             </h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
               Generate cinema stills, posters, and short motion clips, then publish directly to Feed or Reels.
             </p>
           </div>
 
-          <div className="inline-flex p-1 rounded-2xl bg-[#050914] border border-[#1C2B4F]">
+          <div className="inline-flex p-1.5 rounded-2xl bg-indigo-50/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20">
             <button
               type="button"
               onClick={() => setMode('image')}
-              className={`bobble-btn px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+              className={`bobble-btn min-h-[40px] px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
                 mode === 'image'
-                  ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'neon-cta text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <ImageIcon className="w-3.5 h-3.5" />
@@ -188,10 +193,10 @@ export function AiStudioView({
             <button
               type="button"
               onClick={() => setMode('video')}
-              className={`bobble-btn px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+              className={`bobble-btn min-h-[40px] px-4 py-2 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
                 mode === 'video'
-                  ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'neon-cta text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <VideoIcon className="w-3.5 h-3.5" />
@@ -200,9 +205,9 @@ export function AiStudioView({
           </div>
         </div>
 
-        <form onSubmit={handleGenerate} className="space-y-4">
+        <form onSubmit={handleGenerate} className="relative space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {mode === 'image' ? 'Image Prompt' : 'Video Scene Prompt'}
             </label>
             <textarea
@@ -214,7 +219,7 @@ export function AiStudioView({
                   ? 'e.g., Moody 35mm film still of a rain-soaked neon Tokyo alley in cobalt blue light, anamorphic lens flare...'
                   : 'e.g., Slow tracking shot through a misty sapphire bamboo forest at dusk, soft volumetric moonlight...'
               }
-              className="w-full bg-[#050914]/90 border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-2xl p-3.5 text-sm text-white placeholder-slate-500 resize-none"
+              className="w-full bg-white/90 dark:bg-[#050914]/90 border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-2xl p-3.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 resize-none transition-colors"
             />
           </div>
 
@@ -227,10 +232,10 @@ export function AiStudioView({
                     key={ratio}
                     type="button"
                     onClick={() => setImageRatio(ratio)}
-                    className={`bobble-btn px-3 py-1.5 text-xs font-mono border whitespace-nowrap ${
+                    className={`bobble-btn min-h-[38px] px-3 py-1.5 text-xs font-mono border whitespace-nowrap ${
                       imageRatio === ratio
-                        ? 'bg-blue-600/25 border-sky-400 text-sky-300'
-                        : 'bg-[#050914] border-[#1C2B4F] text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-blue-600/15 to-purple-600/15 border-blue-500 dark:border-sky-400 text-blue-700 dark:text-sky-300 font-semibold'
+                        : 'bg-white/80 dark:bg-[#050914] border-indigo-200 dark:border-sky-400/20 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {ratio}
@@ -241,10 +246,10 @@ export function AiStudioView({
                   onClick={() =>
                     setImageQuality((q) => (q === 'standard' ? 'hd' : 'standard'))
                   }
-                  className={`bobble-btn px-3 py-1.5 text-xs font-semibold border whitespace-nowrap ${
+                  className={`bobble-btn min-h-[38px] px-3 py-1.5 text-xs font-semibold border whitespace-nowrap ${
                     imageQuality === 'hd'
-                      ? 'bg-sky-500/20 border-sky-400 text-sky-300'
-                      : 'bg-[#050914] border-[#1C2B4F] text-slate-400 hover:text-white'
+                      ? 'bg-purple-500/15 border-purple-400 text-purple-700 dark:text-purple-300'
+                      : 'bg-white/80 dark:bg-[#050914] border-indigo-200 dark:border-sky-400/20 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {imageQuality === 'hd' ? 'HD 1K Pro' : 'Fast Flash'}
@@ -257,10 +262,10 @@ export function AiStudioView({
                     key={ratio}
                     type="button"
                     onClick={() => setVideoRatio(ratio)}
-                    className={`bobble-btn px-3 py-1.5 text-xs font-mono border whitespace-nowrap ${
+                    className={`bobble-btn min-h-[38px] px-3 py-1.5 text-xs font-mono border whitespace-nowrap ${
                       videoRatio === ratio
-                        ? 'bg-blue-600/25 border-sky-400 text-sky-300'
-                        : 'bg-[#050914] border-[#1C2B4F] text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-blue-600/15 to-purple-600/15 border-blue-500 dark:border-sky-400 text-blue-700 dark:text-sky-300 font-semibold'
+                        : 'bg-white/80 dark:bg-[#050914] border-indigo-200 dark:border-sky-400/20 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {ratio === '9:16' ? '9:16 Vertical Reel' : '16:9 Widescreen'}
@@ -271,10 +276,10 @@ export function AiStudioView({
                     key={dur}
                     type="button"
                     onClick={() => setVideoDuration(dur)}
-                    className={`bobble-btn px-3 py-1.5 text-xs font-mono border whitespace-nowrap ${
+                    className={`bobble-btn min-h-[38px] px-3 py-1.5 text-xs font-mono border whitespace-nowrap ${
                       videoDuration === dur
-                        ? 'bg-blue-600/25 border-sky-400 text-sky-300'
-                        : 'bg-[#050914] border-[#1C2B4F] text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-blue-600/15 to-purple-600/15 border-blue-500 dark:border-sky-400 text-blue-700 dark:text-sky-300 font-semibold'
+                        : 'bg-white/80 dark:bg-[#050914] border-indigo-200 dark:border-sky-400/20 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {dur}
@@ -294,26 +299,26 @@ export function AiStudioView({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="bobble-btn px-3 py-2 text-xs font-semibold bg-[#050914] border border-[#1C2B4F] hover:border-sky-400/50 text-slate-300 hover:text-white flex items-center gap-1.5 whitespace-nowrap"
+                className="bobble-btn min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-white/85 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 hover:border-blue-500 dark:hover:border-sky-400/50 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 whitespace-nowrap"
               >
-                <Upload className="w-3.5 h-3.5 text-sky-400" />
+                <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                 {refPreview ? 'Change Ref Image' : 'Reference Frame'}
               </button>
             </div>
           </div>
 
           {refPreview && (
-            <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-[#050914]/80 border border-[#1C2B4F]">
+            <div className="bobble-subcard flex items-center gap-3 p-2.5">
               <img
                 src={refPreview}
                 alt="Reference frame"
-                className="w-12 h-12 rounded-xl object-cover border border-[#1C2B4F]"
+                className="w-12 h-12 rounded-xl object-cover border border-indigo-200 dark:border-sky-400/25"
               />
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-white">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
                   Reference image attached
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
                   {mode === 'image'
                     ? 'Will guide image style or edit'
                     : 'Will animate as starting motion frame'}
@@ -322,7 +327,7 @@ export function AiStudioView({
               <button
                 type="button"
                 onClick={clearReference}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+                className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-indigo-100/70 dark:hover:bg-[#111C38]"
                 aria-label="Remove reference image"
               >
                 <X className="w-4 h-4" />
@@ -331,8 +336,8 @@ export function AiStudioView({
           )}
 
           {error && (
-            <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/35 text-xs text-red-200 flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/35 text-xs text-red-700 dark:text-red-200 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-red-500 dark:text-red-400 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
@@ -340,7 +345,7 @@ export function AiStudioView({
           <button
             type="submit"
             disabled={!prompt.trim() || generating}
-            className="bobble-btn w-full py-3 px-5 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-900/50"
+            className="bobble-btn neon-cta min-h-[48px] w-full py-3 px-5 disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-sm flex items-center justify-center gap-2"
           >
             {generating ? (
               <>
@@ -361,22 +366,22 @@ export function AiStudioView({
 
       {/* Output Stage */}
       {(resultImageUrl || resultVideoUrl) && (
-        <div className="bobble-surface p-5 space-y-4">
+        <div className="bobble-surface p-5 sm:p-6 space-y-4 animate-page-enter">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-semibold text-white">
+            <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
               Generated Output
             </h2>
             <a
               href={resultImageUrl || resultVideoUrl}
               download={resultImageUrl ? 'magic-blue-ai.png' : 'magic-blue-ai.mp4'}
-              className="bobble-btn px-3 py-1.5 bg-[#050914] border border-[#1C2B4F] hover:border-sky-400/50 text-xs font-semibold text-sky-300 flex items-center gap-1.5"
+              className="bobble-btn min-h-[38px] px-3.5 py-1.5 bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/25 hover:border-blue-500 dark:hover:border-sky-400/50 text-xs font-semibold text-blue-600 dark:text-sky-300 flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" />
               Download
             </a>
           </div>
 
-          <div className="rounded-2xl overflow-hidden border border-[#1C2B4F] bg-black flex items-center justify-center">
+          <div className="rounded-2xl overflow-hidden border border-indigo-200 dark:border-sky-400/25 bg-black flex items-center justify-center shadow-xl">
             {resultImageUrl ? (
               <img
                 src={resultImageUrl}
@@ -402,13 +407,13 @@ export function AiStudioView({
               onChange={(e) => setShareCaption(e.target.value)}
               maxLength={600}
               placeholder="Write a caption before sharing to Magic Blue..."
-              className="w-full bg-[#050914] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500"
+              className="w-full bg-white/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
             />
             <button
               type="button"
               onClick={handleShareToCommunity}
               disabled={publishing}
-              className="bobble-btn w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
+              className="bobble-btn neon-cta min-h-[44px] w-full py-2.5 px-4 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
             >
               {resultImageUrl ? (
                 <>

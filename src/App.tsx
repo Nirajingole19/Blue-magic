@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   ArrowUp,
   Bell,
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clapperboard,
   Compass,
-  Droplets,
   Edit3,
   Film as FilmIcon,
   Flag,
@@ -16,6 +17,7 @@ import {
   Hash,
   Home,
   Image as ImageIcon,
+  LayoutGrid,
   List,
   LogIn,
   LogOut,
@@ -26,8 +28,11 @@ import {
   Play,
   Plus,
   Search,
+  Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
+  TrendingUp,
   Upload,
   User,
   UserCheck,
@@ -44,6 +49,8 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -54,6 +61,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -84,13 +92,18 @@ import type {
   CinephileProfile,
   Conversation,
   DirectMessage,
+  DirectMessageType,
   Film,
   FilmReview,
+  MessageReaction,
   ModerationReport,
   PostComment,
+  ReplyReference,
   ReviewComment,
+  SharedContentRef,
   SocialPost,
   ThemeMode,
+  UserPresence,
   VideoComment,
   WatchlistEntry,
 } from './types/cinema';
@@ -99,13 +112,13 @@ import {
   removeLocalVideoBlob,
   saveLocalVideoBlob,
 } from './utils/videoStorage';
+import { notifyDesktopNewMessage } from './utils/chatMedia';
 import {
   Avatar,
   copyToClipboard,
   extractHashtags,
   FilmPosterImage,
   ReviewSkeleton,
-  StarRatingDisplay,
 } from './components/CinemaPrimitives';
 import { ReviewCard } from './components/ReviewCard';
 import { PostCard } from './components/PostCard';
@@ -113,6 +126,7 @@ import { FilmDetailModal } from './components/FilmDetailModal';
 import { VideoReelFeed } from './components/VideoReelFeed';
 import { AiStudioView } from './components/AiStudioView';
 import { MessagesView } from './components/MessagesView';
+import { ShareTargetModal } from './components/GifAndEmojiPickers';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import {
   CreateHubModal,
@@ -168,17 +182,19 @@ function makeSlugId(prefix: string, text: string): string {
 }
 
 export default function App() {
-  // Theme state (Bobble default, toggleable to Midnight)
+  // Theme state (Midnight Neon Dark default, toggleable to Light)
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     try {
-      return localStorage.getItem('magic_blue_theme') === 'midnight' ? 'midnight' : 'bobble';
+      return localStorage.getItem('magic_blue_theme') === 'light' ? 'light' : 'dark';
     } catch {
-      return 'bobble';
+      return 'dark';
     }
   });
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', themeMode);
+    const root = document.documentElement;
+    root.classList.toggle('dark', themeMode === 'dark');
+    root.setAttribute('data-theme', themeMode);
     try {
       localStorage.setItem('magic_blue_theme', themeMode);
     } catch {
@@ -231,16 +247,24 @@ export default function App() {
   const [notifications, setNotifications] = useState<CineNotification[]>([]);
   const [activeComments, setActiveComments] = useState<ReviewComment[]>([]);
 
-  // Messages & Admin state
+  // Messages, Presence, Blocking & Admin state
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [directMessages, setDirectMessages] = useState<DirectMessage[]>([]);
+  const [conversationReactions, setConversationReactions] = useState<MessageReaction[]>([]);
+  const [presenceMap, setPresenceMap] = useState<Record<string, UserPresence>>({});
+  const [blockedUids, setBlockedUids] = useState<Record<string, boolean>>({});
+  const [conversationBlockedByPeer, setConversationBlockedByPeer] = useState(false);
   const [reports, setReports] = useState<ModerationReport[]>([]);
 
   // Navigation & View state
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [feedMode, setFeedMode] = useState<'following' | 'discover'>('discover');
-  const [feedTypeFilter, setFeedTypeFilter] = useState<'all' | 'posts' | 'reviews'>('all');
+  const [feedTypeFilter, setFeedTypeFilter] = useState<
+    'all' | 'posts' | 'reviews' | 'trending'
+  >('all');
+  const [heroSlide, setHeroSlide] = useState<0 | 1 | 2>(0);
+  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
   const [viewedProfileUid, setViewedProfileUid] = useState<string>('editorial_clara');
   const [profileSection, setProfileSection] = useState<
     'posts' | 'reviews' | 'reels' | 'watchlist' | 'bookmarks'
@@ -270,6 +294,13 @@ export default function App() {
     user: CinephileProfile;
   } | null>(null);
   const [followersModalUsers, setFollowersModalUsers] = useState<CinephileProfile[]>([]);
+  const [shareTargetModalState, setShareTargetModalState] = useState<{
+    title: string;
+    subtitle?: string;
+    sharedRef: SharedContentRef;
+    shareUrl: string;
+    onSharedCount?: () => void;
+  } | null>(null);
   const [reportTarget, setReportTarget] = useState<{
     targetType: 'post' | 'review' | 'video' | 'user';
     targetId: string;
@@ -283,6 +314,21 @@ export default function App() {
   const [visibleCount, setVisibleCount] = useState(8);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  // Live listener refs to avoid stale closures or listener churn
+  const activeTabRef = useRef<AppTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const activeConversationIdRef = useRef<string | null>(activeConversationId);
+  activeConversationIdRef.current = activeConversationId;
+  const conversationsRef = useRef<Conversation[]>(conversations);
+  conversationsRef.current = conversations;
+  const blockedUidsRef = useRef<Record<string, boolean>>(blockedUids);
+  blockedUidsRef.current = blockedUids;
+  const profilesRef = useRef<Record<string, CinephileProfile>>({});
+  const markingReadRef = useRef<Set<string>>(new Set());
+  const markingDeliveredRef = useRef<Set<string>>(new Set());
+  const notifInitializedRef = useRef(false);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -536,6 +582,12 @@ export default function App() {
       setFirestoreVideoLikes({});
       setConversations([]);
       setDirectMessages([]);
+      setConversationReactions([]);
+      setBlockedUids({});
+      setPresenceMap({});
+      setConversationBlockedByPeer(false);
+      notifInitializedRef.current = false;
+      seenNotifIdsRef.current.clear();
       return;
     }
 
@@ -598,6 +650,42 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/following`)
     );
 
+    const blockedQ = query(
+      collection(db, 'users', uid, 'blocked'),
+      where('uid', '==', uid),
+      limit(50)
+    );
+    const unsubBlocked = onSnapshot(
+      blockedQ,
+      (snap) => {
+        const next: Record<string, boolean> = {};
+        snap.docs.forEach((d) => {
+          next[d.data().targetUid || d.id] = true;
+        });
+        setBlockedUids(next);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/blocked`)
+    );
+
+    const presenceQ = query(collection(db, 'presence'), limit(50));
+    const unsubPresence = onSnapshot(
+      presenceQ,
+      (snap) => {
+        const next: Record<string, UserPresence> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          next[d.id] = {
+            uid: data.uid || d.id,
+            online: Boolean(data.online),
+            lastSeenMs: tsToMs(data.lastSeen),
+            updatedAtMs: tsToMs(data.updatedAt),
+          };
+        });
+        setPresenceMap(next);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'presence')
+    );
+
     const notifQ = query(
       collection(db, 'notifications'),
       where('recipientUid', '==', uid),
@@ -618,6 +706,7 @@ export default function App() {
               reviewId: data.reviewId,
               postId: data.postId,
               videoId: data.videoId,
+              conversationId: data.conversationId,
               message: data.message,
               read: Boolean(data.read),
               createdAtLabel: formatRelativeTime(ms),
@@ -625,6 +714,46 @@ export default function App() {
             };
           })
           .sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+        if (notifInitializedRef.current) {
+          next.forEach((n) => {
+            if (seenNotifIdsRef.current.has(n.id)) return;
+            seenNotifIdsRef.current.add(n.id);
+            if (n.read || n.type !== 'message') return;
+            if (blockedUidsRef.current[n.actorUid]) return;
+
+            const conv = n.conversationId
+              ? conversationsRef.current.find((c) => c.id === n.conversationId)
+              : undefined;
+            if (conv?.mutedBy.includes(uid)) return;
+
+            const viewingThisChat =
+              activeTabRef.current === 'messages' &&
+              Boolean(n.conversationId) &&
+              activeConversationIdRef.current === n.conversationId;
+            if (viewingThisChat && !document.hidden) return;
+
+            const actor = profilesRef.current[n.actorUid];
+            const senderName = actor?.displayName || 'New message';
+            showToast(`${senderName}: ${n.message}`);
+            notifyDesktopNewMessage({
+              title: senderName,
+              body: n.message,
+              tag: n.id,
+              icon: actor?.avatarUrl,
+              onClick: () => {
+                if (n.conversationId) {
+                  setActiveConversationId(n.conversationId);
+                  setActiveTab('messages');
+                }
+              },
+            });
+          });
+        } else {
+          next.forEach((n) => seenNotifIdsRef.current.add(n.id));
+          notifInitializedRef.current = true;
+        }
+
         setNotifications(next);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
@@ -646,7 +775,21 @@ export default function App() {
               id: data.id || d.id,
               participants: Array.isArray(data.participants) ? data.participants : [],
               lastMessage: data.lastMessage || '',
+              lastMessageId: data.lastMessageId || undefined,
+              lastMessageType: data.lastMessageType || 'text',
               lastSenderUid: data.lastSenderUid || '',
+              unreadP0: typeof data.unreadP0 === 'number' ? data.unreadP0 : 0,
+              unreadP1: typeof data.unreadP1 === 'number' ? data.unreadP1 : 0,
+              mutedBy: Array.isArray(data.mutedBy) ? data.mutedBy : [],
+              hiddenBy: Array.isArray(data.hiddenBy) ? data.hiddenBy : [],
+              clearedAtMsP0: typeof data.clearedAtMsP0 === 'number' ? data.clearedAtMsP0 : 0,
+              clearedAtMsP1: typeof data.clearedAtMsP1 === 'number' ? data.clearedAtMsP1 : 0,
+              typingP0UntilMs: typeof data.typingP0UntilMs === 'number' ? data.typingP0UntilMs : 0,
+              typingP1UntilMs: typeof data.typingP1UntilMs === 'number' ? data.typingP1UntilMs : 0,
+              lastReadAtMsP0: typeof data.lastReadAtMsP0 === 'number' ? data.lastReadAtMsP0 : 0,
+              lastReadAtMsP1: typeof data.lastReadAtMsP1 === 'number' ? data.lastReadAtMsP1 : 0,
+              deliveredAtMsP0: typeof data.deliveredAtMsP0 === 'number' ? data.deliveredAtMsP0 : 0,
+              deliveredAtMsP1: typeof data.deliveredAtMsP1 === 'number' ? data.deliveredAtMsP1 : 0,
               createdAtMs: tsToMs(data.createdAt),
               updatedAtMs: updatedMs,
               updatedAtLabel: formatRelativeTime(updatedMs),
@@ -662,15 +805,63 @@ export default function App() {
       unsubWatchlist();
       unsubBookmarks();
       unsubFollowing();
+      unsubBlocked();
+      unsubPresence();
       unsubNotif();
       unsubConvs();
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, showToast]);
 
-  // Active Direct Messages Listener
+  // Online Presence Lifecycle (Login, Visibility, Page Hide)
   useEffect(() => {
+    if (!authReady || !uid || needsOnboarding) return;
+    const presenceRef = doc(db, 'presence', uid);
+    let active = true;
+
+    const writePresence = (online: boolean) => {
+      if (!active) return;
+      setDoc(presenceRef, {
+        uid,
+        online,
+        lastSeen: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch((err) => {
+        if (!isTransientOfflineError(err)) {
+          // Non-fatal if onboarding or sign-out occurs mid-flight
+        }
+      });
+    };
+
+    writePresence(!document.hidden);
+
+    const onVisibility = () => {
+      writePresence(!document.hidden);
+    };
+    const onPageHide = () => {
+      writePresence(false);
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onPageHide);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onPageHide);
+    };
+  }, [authReady, uid, needsOnboarding]);
+
+  // Active Conversation Messages, Reactions & Peer Block Listeners + Read/Delivered Receipts
+  useEffect(() => {
+    markingReadRef.current.clear();
+    markingDeliveredRef.current.clear();
+
     if (!authReady || !uid || !activeConversationId) {
       setDirectMessages([]);
+      setConversationReactions([]);
+      setConversationBlockedByPeer(false);
       return;
     }
 
@@ -679,7 +870,7 @@ export default function App() {
       where('conversationId', '==', activeConversationId),
       limit(100)
     );
-    const unsub = onSnapshot(
+    const unsubMsgs = onSnapshot(
       msgQ,
       (snap) => {
         const next: DirectMessage[] = snap.docs
@@ -690,13 +881,105 @@ export default function App() {
               id: data.id || d.id,
               conversationId: data.conversationId,
               senderUid: data.senderUid,
-              text: data.text,
+              type: (data.type || 'text') as DirectMessageType,
+              text: data.text || '',
+              mediaUrl: data.mediaUrl || undefined,
+              mediaName: data.mediaName || undefined,
+              mediaMime: data.mediaMime || undefined,
+              mediaSize: typeof data.mediaSize === 'number' ? data.mediaSize : undefined,
+              mediaDurationSec:
+                typeof data.mediaDurationSec === 'number' ? data.mediaDurationSec : undefined,
+              replyTo: data.replyTo || undefined,
+              sharedRef: data.sharedRef || undefined,
+              forwardedFromUid: data.forwardedFromUid || undefined,
+              status: (data.status || 'sent') as 'sent' | 'delivered' | 'read',
+              deliveredAtMs: data.deliveredAt ? tsToMs(data.deliveredAt) : undefined,
+              readAtMs: data.readAt ? tsToMs(data.readAt) : undefined,
+              editedAtMs: data.editedAt ? tsToMs(data.editedAt) : undefined,
+              deletedForAll: Boolean(data.deletedForAll),
               createdAtLabel: formatRelativeTime(ms),
               createdAtMs: ms,
+              updatedAtMs: data.updatedAt ? tsToMs(data.updatedAt) : undefined,
             };
           })
           .sort((a, b) => a.createdAtMs - b.createdAtMs);
         setDirectMessages(next);
+
+        const viewingThread =
+          activeTabRef.current === 'messages' &&
+          activeConversationIdRef.current === activeConversationId;
+
+        const conv = conversationsRef.current.find((c) => c.id === activeConversationId);
+        const myIndex = conv ? (conv.participants[0] === uid ? 0 : 1) : -1;
+
+        if (viewingThread) {
+          const toRead = next.filter(
+            (m) =>
+              m.senderUid !== uid &&
+              m.status !== 'read' &&
+              !markingReadRef.current.has(m.id)
+          );
+          if (
+            toRead.length > 0 ||
+            (conv && myIndex !== -1 && (myIndex === 0 ? conv.unreadP0 : conv.unreadP1) > 0)
+          ) {
+            const batch = writeBatch(db);
+            let hasOps = false;
+            toRead.slice(0, 40).forEach((m) => {
+              markingReadRef.current.add(m.id);
+              const msgRef = doc(db, 'conversations', activeConversationId, 'messages', m.id);
+              batch.update(msgRef, {
+                status: 'read',
+                deliveredAt: m.deliveredAtMs
+                  ? Timestamp.fromMillis(m.deliveredAtMs)
+                  : serverTimestamp(),
+                readAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              hasOps = true;
+            });
+            if (conv && myIndex !== -1) {
+              const nowMs = Math.floor(Date.now());
+              batch.update(doc(db, 'conversations', activeConversationId), {
+                [myIndex === 0 ? 'unreadP0' : 'unreadP1']: 0,
+                [myIndex === 0 ? 'lastReadAtMsP0' : 'lastReadAtMsP1']: nowMs,
+                [myIndex === 0 ? 'deliveredAtMsP0' : 'deliveredAtMsP1']: nowMs,
+              });
+              hasOps = true;
+            }
+            if (hasOps) {
+              batch.commit().catch(() => {
+                // ignore transient offline batch error
+              });
+            }
+          }
+        } else {
+          const toDeliver = next.filter(
+            (m) =>
+              m.senderUid !== uid &&
+              m.status === 'sent' &&
+              !markingDeliveredRef.current.has(m.id)
+          );
+          if (toDeliver.length > 0) {
+            const batch = writeBatch(db);
+            toDeliver.slice(0, 40).forEach((m) => {
+              markingDeliveredRef.current.add(m.id);
+              batch.update(doc(db, 'conversations', activeConversationId, 'messages', m.id), {
+                status: 'delivered',
+                deliveredAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            });
+            if (conv && myIndex !== -1) {
+              batch.update(doc(db, 'conversations', activeConversationId), {
+                [myIndex === 0 ? 'deliveredAtMsP0' : 'deliveredAtMsP1']: Math.floor(Date.now()),
+              });
+            }
+            batch.commit().catch(() => {
+              // ignore transient offline batch error
+            });
+          }
+        }
       },
       (err) =>
         handleFirestoreError(
@@ -705,8 +988,92 @@ export default function App() {
           `conversations/${activeConversationId}/messages`
         )
     );
-    return unsub;
-  }, [authReady, uid, activeConversationId]);
+
+    const reactQ = query(
+      collection(db, 'conversations', activeConversationId, 'reactions'),
+      where('conversationId', '==', activeConversationId),
+      limit(200)
+    );
+    const unsubReactions = onSnapshot(
+      reactQ,
+      (snap) => {
+        const next: MessageReaction[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: data.id || d.id,
+            conversationId: data.conversationId,
+            messageId: data.messageId,
+            uid: data.uid,
+            emoji: data.emoji,
+            createdAtMs: tsToMs(data.createdAt),
+          };
+        });
+        setConversationReactions(next);
+      },
+      (err) =>
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `conversations/${activeConversationId}/reactions`
+        )
+    );
+
+    const parts = activeConversationId.split('__');
+    const peerUid = parts.find((p) => p !== uid);
+    let unsubPeerBlock = () => {};
+    if (peerUid) {
+      unsubPeerBlock = onSnapshot(
+        doc(db, 'conversations', activeConversationId, 'blocks', peerUid),
+        (snap) => {
+          setConversationBlockedByPeer(snap.exists());
+        },
+        () => {
+          setConversationBlockedByPeer(false);
+        }
+      );
+    } else {
+      setConversationBlockedByPeer(false);
+    }
+
+    return () => {
+      unsubMsgs();
+      unsubReactions();
+      unsubPeerBlock();
+    };
+  }, [authReady, uid, activeConversationId, showToast]);
+
+  // Also clear unread count immediately when switching onto Messages tab with an active conversation
+  useEffect(() => {
+    if (activeTab !== 'messages' || !uid || !activeConversationId) return;
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv) return;
+    const myIndex = conv.participants[0] === uid ? 0 : 1;
+    const myUnread = myIndex === 0 ? conv.unreadP0 : conv.unreadP1;
+    const unreadMsgs = directMessages.filter(
+      (m) => m.senderUid !== uid && m.status !== 'read' && !markingReadRef.current.has(m.id)
+    );
+    if (myUnread === 0 && unreadMsgs.length === 0) return;
+
+    const batch = writeBatch(db);
+    unreadMsgs.slice(0, 40).forEach((m) => {
+      markingReadRef.current.add(m.id);
+      batch.update(doc(db, 'conversations', activeConversationId, 'messages', m.id), {
+        status: 'read',
+        deliveredAt: m.deliveredAtMs ? Timestamp.fromMillis(m.deliveredAtMs) : serverTimestamp(),
+        readAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    const nowMs = Math.floor(Date.now());
+    batch.update(doc(db, 'conversations', activeConversationId), {
+      [myIndex === 0 ? 'unreadP0' : 'unreadP1']: 0,
+      [myIndex === 0 ? 'lastReadAtMsP0' : 'lastReadAtMsP1']: nowMs,
+      [myIndex === 0 ? 'deliveredAtMsP0' : 'deliveredAtMsP1']: nowMs,
+    });
+    batch.commit().catch(() => {
+      // non-fatal if offline
+    });
+  }, [activeTab, uid, activeConversationId, conversations, directMessages]);
 
   // Admin Reports Listener
   useEffect(() => {
@@ -830,7 +1197,9 @@ export default function App() {
 
   // --- Merged Catalogs & Maps ---
   const allProfiles = useMemo<Record<string, CinephileProfile>>(() => {
-    return { ...CURATED_PROFILES, ...firestoreProfiles };
+    const merged = { ...CURATED_PROFILES, ...firestoreProfiles };
+    profilesRef.current = merged;
+    return merged;
   }, [firestoreProfiles]);
 
   const currentProfile = useMemo<CinephileProfile | null>(() => {
@@ -864,15 +1233,10 @@ export default function App() {
   }, [firestoreVideos, editorialVideos]);
 
   const filmStatsMap = useMemo(() => {
-    const stats: Record<string, { avg: number; count: number }> = {};
-    const buckets: Record<string, number[]> = {};
+    const stats: Record<string, { count: number }> = {};
     allReviews.forEach((r) => {
-      if (!buckets[r.filmId]) buckets[r.filmId] = [];
-      buckets[r.filmId].push(r.rating);
-    });
-    Object.entries(buckets).forEach(([filmId, ratings]) => {
-      const sum = ratings.reduce((a, b) => a + b, 0);
-      stats[filmId] = { avg: sum / ratings.length, count: ratings.length };
+      if (!stats[r.filmId]) stats[r.filmId] = { count: 0 };
+      stats[r.filmId].count += 1;
     });
     return stats;
   }, [allReviews]);
@@ -1123,6 +1487,18 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    if (uid) {
+      try {
+        await setDoc(doc(db, 'presence', uid), {
+          uid,
+          online: false,
+          lastSeen: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // non-fatal
+      }
+    }
     await signOut(auth);
     setActiveTab('home');
     setFeedMode('discover');
@@ -1432,28 +1808,44 @@ export default function App() {
     }
   };
 
-  const handleSharePost = async (post: SocialPost) => {
+  const handleSharePost = (post: SocialPost) => {
     const shareUrl = `${window.location.origin}/?post=${post.id}`;
-    await copyToClipboard(shareUrl);
-    showToast('Post link copied');
-
-    if (post.isEditorial) {
-      setEditorialPosts((prev) =>
-        prev.map((p) => (p.id === post.id ? { ...p, sharesCount: p.sharesCount + 1 } : p))
-      );
-      return;
-    }
-
-    if (fbUser && !needsOnboarding) {
-      try {
-        await updateDoc(doc(db, 'posts', post.id), {
-          sharesCount: post.sharesCount + 1,
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // non-fatal if share count update is skipped
+    const author = allProfiles[post.authorUid];
+    const bumpShareCount = async () => {
+      if (post.isEditorial) {
+        setEditorialPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, sharesCount: p.sharesCount + 1 } : p))
+        );
+        return;
       }
-    }
+      if (fbUser && !needsOnboarding) {
+        try {
+          await updateDoc(doc(db, 'posts', post.id), {
+            sharesCount: post.sharesCount + 1,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // non-fatal
+        }
+      }
+    };
+
+    setShareTargetModalState({
+      title: 'Share Post',
+      subtitle: post.filmTitle || 'Magic Blue Feed',
+      shareUrl,
+      sharedRef: {
+        kind: 'post',
+        itemId: post.id,
+        title: (post.filmTitle || `${author?.displayName || 'Creator'}'s Post`).slice(0, 160),
+        subtitle: post.caption.slice(0, 220),
+        authorName: (author?.displayName || 'Creator').slice(0, 80),
+        mediaUrl: (post.mediaUrl || post.posterUrl || '').slice(0, 580),
+      },
+      onSharedCount: () => {
+        void bumpShareCount();
+      },
+    });
   };
 
   const handleDeletePost = async (post: SocialPost) => {
@@ -1580,68 +1972,229 @@ export default function App() {
     }
   };
 
-  // --- Private Conversations & Direct Messages ---
-  const handleStartConversation = async (targetUid: string) => {
-    if (!requireSignedInProfile() || !uid) return;
-    if (targetUid === uid || CURATED_PROFILES[targetUid]) return;
+  // --- Private Conversations & Rich Direct Messages ---
+  const ensureConversationExists = async (targetUid: string): Promise<string | null> => {
+    if (!requireSignedInProfile() || !uid) return null;
+    if (targetUid === uid || CURATED_PROFILES[targetUid]) return null;
 
     const convId = [uid, targetUid].sort().join('__');
+    const convRef = doc(db, 'conversations', convId);
     const existing = conversations.find((c) => c.id === convId);
     if (existing) {
-      setActiveConversationId(convId);
-      setActiveTab('messages');
-      return;
+      if (existing.hiddenBy.includes(uid)) {
+        try {
+          await updateDoc(convRef, { hiddenBy: arrayRemove(uid) });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `conversations/${convId}`);
+        }
+      }
+      return convId;
     }
 
     try {
-      const convRef = doc(db, 'conversations', convId);
       const snap = await getDoc(convRef);
       if (!snap.exists()) {
-        const batch = writeBatch(db);
-        batch.set(convRef, {
+        await setDoc(convRef, {
           id: convId,
           participants: [uid, targetUid].sort(),
           lastMessage: '',
           lastSenderUid: uid,
+          unreadP0: 0,
+          unreadP1: 0,
+          mutedBy: [],
+          hiddenBy: [],
+          clearedAtMsP0: 0,
+          clearedAtMsP1: 0,
+          typingP0UntilMs: 0,
+          typingP1UntilMs: 0,
+          lastReadAtMsP0: 0,
+          lastReadAtMsP1: 0,
+          deliveredAtMsP0: 0,
+          deliveredAtMsP1: 0,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        await batch.commit();
+      } else {
+        const data = snap.data();
+        if (Array.isArray(data.hiddenBy) && data.hiddenBy.includes(uid)) {
+          await updateDoc(convRef, { hiddenBy: arrayRemove(uid) });
+        }
       }
-      setActiveConversationId(convId);
-      setActiveTab('messages');
+      return convId;
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
+      return null;
     }
   };
 
-  const handleSendDirectMessage = async (conversationId: string, text: string) => {
+  const handleStartConversation = async (targetUid: string) => {
+    const convId = await ensureConversationExists(targetUid);
+    if (!convId) return;
+    setActiveConversationId(convId);
+    setActiveTab('messages');
+  };
+
+  const handleSendRichMessage = async (payload: {
+    conversationId: string;
+    type: DirectMessageType;
+    text: string;
+    mediaUrl?: string;
+    mediaName?: string;
+    mediaMime?: string;
+    mediaSize?: number;
+    mediaDurationSec?: number;
+    replyTo?: ReplyReference;
+    sharedRef?: SharedContentRef;
+    forwardedFromUid?: string;
+  }) => {
     if (!requireSignedInProfile() || !uid) return;
-    const conv = conversations.find((c) => c.id === conversationId);
-    const msgId = `dm_${uid.slice(0, 8)}_${Date.now()}`;
-    const cleanText = text.slice(0, 1000);
+    const convRef = doc(db, 'conversations', payload.conversationId);
+    let conv = conversations.find((c) => c.id === payload.conversationId);
+
+    if (!conv) {
+      try {
+        const snap = await getDoc(convRef);
+        if (snap.exists()) {
+          const data = snap.data();
+          conv = {
+            id: data.id || snap.id,
+            participants: Array.isArray(data.participants) ? data.participants : [],
+            lastMessage: data.lastMessage || '',
+            lastMessageId: data.lastMessageId || undefined,
+            lastMessageType: data.lastMessageType || 'text',
+            lastSenderUid: data.lastSenderUid || '',
+            unreadP0: typeof data.unreadP0 === 'number' ? data.unreadP0 : 0,
+            unreadP1: typeof data.unreadP1 === 'number' ? data.unreadP1 : 0,
+            mutedBy: Array.isArray(data.mutedBy) ? data.mutedBy : [],
+            hiddenBy: Array.isArray(data.hiddenBy) ? data.hiddenBy : [],
+            clearedAtMsP0: typeof data.clearedAtMsP0 === 'number' ? data.clearedAtMsP0 : 0,
+            clearedAtMsP1: typeof data.clearedAtMsP1 === 'number' ? data.clearedAtMsP1 : 0,
+            typingP0UntilMs: typeof data.typingP0UntilMs === 'number' ? data.typingP0UntilMs : 0,
+            typingP1UntilMs: typeof data.typingP1UntilMs === 'number' ? data.typingP1UntilMs : 0,
+            lastReadAtMsP0: typeof data.lastReadAtMsP0 === 'number' ? data.lastReadAtMsP0 : 0,
+            lastReadAtMsP1: typeof data.lastReadAtMsP1 === 'number' ? data.lastReadAtMsP1 : 0,
+            deliveredAtMsP0: typeof data.deliveredAtMsP0 === 'number' ? data.deliveredAtMsP0 : 0,
+            deliveredAtMsP1: typeof data.deliveredAtMsP1 === 'number' ? data.deliveredAtMsP1 : 0,
+            createdAtMs: tsToMs(data.createdAt),
+            updatedAtMs: tsToMs(data.updatedAt),
+            updatedAtLabel: 'Just now',
+          };
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `conversations/${payload.conversationId}`);
+        return;
+      }
+    }
+
+    if (!conv || conv.participants.length !== 2) return;
+    const myIndex = conv.participants[0] === uid ? 0 : 1;
+    const peerIndex = myIndex === 0 ? 1 : 0;
+    const peerUid = conv.participants[peerIndex];
+
+    if (blockedUids[peerUid] || conversationBlockedByPeer) {
+      showToast('Messaging is unavailable for blocked accounts');
+      return;
+    }
+
+    const msgId = `dm_${uid.slice(0, 8)}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const cleanText = payload.text.trim().slice(0, 2000);
+    if (payload.type === 'text' && !cleanText) return;
+
+    const msgPayload: Record<string, unknown> = {
+      id: msgId,
+      conversationId: payload.conversationId,
+      senderUid: uid,
+      type: payload.type,
+      text: cleanText,
+      status: 'sent',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (payload.mediaUrl) msgPayload.mediaUrl = payload.mediaUrl.slice(0, 600);
+    if (payload.mediaName) msgPayload.mediaName = payload.mediaName.slice(0, 160);
+    if (payload.mediaMime) msgPayload.mediaMime = payload.mediaMime.slice(0, 120);
+    if (typeof payload.mediaSize === 'number' && payload.mediaSize >= 0) {
+      msgPayload.mediaSize = Math.round(payload.mediaSize);
+    }
+    if (typeof payload.mediaDurationSec === 'number' && payload.mediaDurationSec >= 0) {
+      msgPayload.mediaDurationSec = Math.min(600, Math.round(payload.mediaDurationSec));
+    }
+    if (payload.replyTo) {
+      msgPayload.replyTo = {
+        messageId: payload.replyTo.messageId,
+        senderUid: payload.replyTo.senderUid,
+        preview: payload.replyTo.preview.slice(0, 160),
+        type: payload.replyTo.type.slice(0, 20),
+      };
+    }
+    if (payload.sharedRef) {
+      msgPayload.sharedRef = {
+        kind: payload.sharedRef.kind,
+        itemId: payload.sharedRef.itemId.slice(0, 128),
+        title: payload.sharedRef.title.slice(0, 160),
+        subtitle: payload.sharedRef.subtitle.slice(0, 240),
+        authorName: payload.sharedRef.authorName.slice(0, 80),
+        mediaUrl: payload.sharedRef.mediaUrl.slice(0, 600),
+      };
+    }
+    if (payload.forwardedFromUid) {
+      msgPayload.forwardedFromUid = payload.forwardedFromUid.slice(0, 128);
+    }
+
+    const previewLabel = (() => {
+      if (cleanText) return cleanText;
+      switch (payload.type) {
+        case 'image':
+          return '📷 Photo';
+        case 'video':
+          return '🎥 Video';
+        case 'gif':
+          return 'GIF';
+        case 'audio':
+          return '🎤 Voice message';
+        case 'file':
+          return payload.mediaName ? `📎 ${payload.mediaName}` : '📎 Attachment';
+        case 'post':
+          return `Shared ${payload.sharedRef?.kind === 'review' ? 'a review' : 'a post'}`;
+        case 'reel':
+          return '🎬 Shared a reel';
+        default:
+          return 'Message';
+      }
+    })().slice(0, 500);
+
+    const nextPeerUnread = Math.min(
+      99999,
+      (peerIndex === 0 ? conv.unreadP0 : conv.unreadP1) + 1
+    );
 
     const batch = writeBatch(db);
-    batch.set(doc(db, 'conversations', conversationId, 'messages', msgId), {
-      id: msgId,
-      conversationId,
-      senderUid: uid,
-      text: cleanText,
-      createdAt: serverTimestamp(),
-    });
-    batch.update(doc(db, 'conversations', conversationId), {
-      lastMessage: cleanText.slice(0, 500),
+    batch.set(
+      doc(db, 'conversations', payload.conversationId, 'messages', msgId),
+      msgPayload
+    );
+    batch.update(convRef, {
+      lastMessage: previewLabel,
+      lastMessageId: msgId,
+      lastMessageType: payload.type,
       lastSenderUid: uid,
+      [peerIndex === 0 ? 'unreadP0' : 'unreadP1']: nextPeerUnread,
+      hiddenBy: [],
+      [myIndex === 0 ? 'typingP0UntilMs' : 'typingP1UntilMs']: 0,
       updatedAt: serverTimestamp(),
     });
 
-    const recipientUid = conv?.participants.find((p) => p !== uid);
-    if (recipientUid && !CURATED_PROFILES[recipientUid]) {
-      batch.set(doc(db, 'notifications', `notif_dm_${uid}_${Date.now()}`), {
-        recipientUid,
+    if (
+      peerUid &&
+      !CURATED_PROFILES[peerUid] &&
+      !conv.mutedBy.includes(peerUid)
+    ) {
+      batch.set(doc(db, 'notifications', `notif_msg_${msgId}`), {
+        recipientUid: peerUid,
         actorUid: uid,
         type: 'message',
-        message: 'sent you a private message',
+        conversationId: payload.conversationId,
+        message: previewLabel.slice(0, 180) || 'sent you a private message',
         read: false,
         createdAt: serverTimestamp(),
       });
@@ -1653,21 +2206,277 @@ export default function App() {
       handleFirestoreError(
         err,
         OperationType.WRITE,
-        `conversations/${conversationId}/messages/${msgId}`
+        `conversations/${payload.conversationId}/messages/${msgId}`
       );
     }
   };
 
-  const handleDeleteDirectMessage = async (conversationId: string, messageId: string) => {
+  const handleEditMessage = async (
+    conversationId: string,
+    messageId: string,
+    newText: string
+  ) => {
     if (!uid) return;
+    const clean = newText.trim().slice(0, 2000);
+    if (!clean) return;
+
+    const conv = conversations.find((c) => c.id === conversationId);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'conversations', conversationId, 'messages', messageId), {
+      text: clean,
+      editedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    if (conv && conv.lastMessageId === messageId && conv.lastSenderUid === uid) {
+      batch.update(doc(db, 'conversations', conversationId), {
+        lastMessage: clean.slice(0, 500),
+        lastMessageType: 'text',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     try {
-      await deleteDoc(doc(db, 'conversations', conversationId, 'messages', messageId));
+      await batch.commit();
+      showToast('Message updated');
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `conversations/${conversationId}/messages/${messageId}`
+      );
+    }
+  };
+
+  const handleDeleteDirectMessage = async (
+    conversationId: string,
+    messageId: string,
+    softDelete = true
+  ) => {
+    if (!uid) return;
+    const conv = conversations.find((c) => c.id === conversationId);
+    try {
+      if (softDelete) {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'conversations', conversationId, 'messages', messageId), {
+          deletedForAll: true,
+          text: 'This message was deleted',
+          mediaUrl: '',
+          mediaName: '',
+          mediaMime: '',
+          mediaSize: 0,
+          updatedAt: serverTimestamp(),
+        });
+        if (conv && conv.lastMessageId === messageId && conv.lastSenderUid === uid) {
+          batch.update(doc(db, 'conversations', conversationId), {
+            lastMessage: 'Message deleted',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      } else {
+        await deleteDoc(doc(db, 'conversations', conversationId, 'messages', messageId));
+      }
+      showToast('Message deleted');
     } catch (err) {
       handleFirestoreError(
         err,
         OperationType.DELETE,
         `conversations/${conversationId}/messages/${messageId}`
       );
+    }
+  };
+
+  const handleToggleReaction = async (
+    conversationId: string,
+    messageId: string,
+    emoji: string
+  ) => {
+    if (!requireSignedInProfile() || !uid) return;
+    const reactionId = `${messageId}__${uid}`;
+    const reactionRef = doc(db, 'conversations', conversationId, 'reactions', reactionId);
+    const existing = conversationReactions.find((r) => r.id === reactionId);
+
+    try {
+      if (existing && existing.emoji === emoji) {
+        await deleteDoc(reactionRef);
+      } else if (existing) {
+        await updateDoc(reactionRef, {
+          emoji,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(reactionRef, {
+          id: reactionId,
+          conversationId,
+          messageId,
+          uid,
+          emoji,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `conversations/${conversationId}/reactions/${reactionId}`
+      );
+    }
+  };
+
+  const handleTypingSignal = (conversationId: string, isTyping: boolean) => {
+    if (!uid) return;
+    const conv = conversations.find((c) => c.id === conversationId);
+    if (!conv || conv.participants.length !== 2) return;
+    const myIndex = conv.participants[0] === uid ? 0 : 1;
+    const field = myIndex === 0 ? 'typingP0UntilMs' : 'typingP1UntilMs';
+    const value = isTyping ? Math.floor(Date.now() + 5000) : 0;
+
+    updateDoc(doc(db, 'conversations', conversationId), {
+      [field]: value,
+    }).catch(() => {
+      // ignore transient typing errors
+    });
+  };
+
+  const handleToggleMute = async (conversationId: string) => {
+    if (!uid) return;
+    const conv = conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const isMuted = conv.mutedBy.includes(uid);
+    try {
+      await updateDoc(doc(db, 'conversations', conversationId), {
+        mutedBy: isMuted ? arrayRemove(uid) : arrayUnion(uid),
+      });
+      showToast(isMuted ? 'Notifications unmuted' : 'Conversation muted');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `conversations/${conversationId}`);
+    }
+  };
+
+  const handleClearChat = async (conversationId: string) => {
+    if (!uid) return;
+    const conv = conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const myIndex = conv.participants[0] === uid ? 0 : 1;
+    try {
+      await updateDoc(doc(db, 'conversations', conversationId), {
+        [myIndex === 0 ? 'clearedAtMsP0' : 'clearedAtMsP1']: Math.floor(Date.now()),
+        [myIndex === 0 ? 'unreadP0' : 'unreadP1']: 0,
+      });
+      showToast('Chat cleared for you');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `conversations/${conversationId}`);
+    }
+  };
+
+  const handleDeleteConversation = async (conversationId: string) => {
+    if (!uid) return;
+    const conv = conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const myIndex = conv.participants[0] === uid ? 0 : 1;
+    try {
+      await updateDoc(doc(db, 'conversations', conversationId), {
+        hiddenBy: arrayUnion(uid),
+        [myIndex === 0 ? 'clearedAtMsP0' : 'clearedAtMsP1']: Math.floor(Date.now()),
+        [myIndex === 0 ? 'unreadP0' : 'unreadP1']: 0,
+      });
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+      }
+      showToast('Conversation removed');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `conversations/${conversationId}`);
+    }
+  };
+
+  const handleToggleBlockUser = async (targetUid: string, conversationId?: string) => {
+    if (!requireSignedInProfile() || !uid || targetUid === uid) return;
+    const convId = conversationId || [uid, targetUid].sort().join('__');
+    const isBlocked = Boolean(blockedUids[targetUid]);
+
+    try {
+      const userBlockRef = doc(db, 'users', uid, 'blocked', targetUid);
+      const convBlockRef = doc(db, 'conversations', convId, 'blocks', uid);
+      const convSnap = await getDoc(doc(db, 'conversations', convId));
+
+      if (isBlocked) {
+        await deleteDoc(userBlockRef);
+        if (convSnap.exists()) {
+          try {
+            await deleteDoc(convBlockRef);
+          } catch {
+            // ignore if block doc absent
+          }
+        }
+        showToast('User unblocked');
+      } else {
+        await setDoc(userBlockRef, {
+          uid,
+          targetUid,
+          createdAt: serverTimestamp(),
+        });
+        if (convSnap.exists()) {
+          await setDoc(convBlockRef, {
+            blockerUid: uid,
+            blockedUid: targetUid,
+            conversationId: convId,
+            createdAt: serverTimestamp(),
+          });
+        }
+        showToast('User blocked');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}/blocked/${targetUid}`);
+    }
+  };
+
+  const handleForwardMessageToUser = async (targetUid: string, msg: DirectMessage) => {
+    const convId = await ensureConversationExists(targetUid);
+    if (!convId) return;
+    await handleSendRichMessage({
+      conversationId: convId,
+      type: msg.type,
+      text: msg.text,
+      mediaUrl: msg.mediaUrl,
+      mediaName: msg.mediaName,
+      mediaMime: msg.mediaMime,
+      mediaSize: msg.mediaSize,
+      mediaDurationSec: msg.mediaDurationSec,
+      sharedRef: msg.sharedRef,
+      forwardedFromUid: msg.forwardedFromUid || msg.senderUid,
+    });
+    showToast('Message forwarded');
+  };
+
+  const handleOpenSharedContent = (shared: SharedContentRef) => {
+    if (shared.kind === 'post') {
+      const found = allPosts.find((p) => p.id === shared.itemId);
+      if (found) {
+        setActiveTab('home');
+        setActiveCommentPostId(found.id);
+      } else {
+        showToast('This post is no longer available');
+      }
+      return;
+    }
+    if (shared.kind === 'review') {
+      const found = allReviews.find((r) => r.id === shared.itemId);
+      if (found) {
+        setActiveTab('home');
+        setActiveCommentReviewId(found.id);
+      } else {
+        showToast('This review is no longer available');
+      }
+      return;
+    }
+    if (shared.kind === 'reel') {
+      const found = allVideos.find((v) => v.id === shared.itemId);
+      if (found) {
+        setActiveTab('reels');
+      } else {
+        showToast('This reel is no longer available');
+      }
     }
   };
 
@@ -1889,7 +2698,7 @@ export default function App() {
     try {
       if (isSaved) {
         await deleteDoc(ref);
-        showToast('Removed from Saved Reviews');
+        showToast('Removed from Saved');
       } else {
         const batch = writeBatch(db);
         batch.set(ref, {
@@ -1902,6 +2711,30 @@ export default function App() {
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${uid}/bookmarks/${review.id}`);
+    }
+  };
+
+  const handleTogglePostBookmark = async (post: SocialPost) => {
+    if (!requireSignedInProfile() || !uid) return;
+    const isSaved = Boolean(bookmarkedIds[post.id]);
+    const ref = doc(db, 'users', uid, 'bookmarks', post.id);
+
+    try {
+      if (isSaved) {
+        await deleteDoc(ref);
+        showToast('Removed from Saved');
+      } else {
+        const batch = writeBatch(db);
+        batch.set(ref, {
+          uid,
+          reviewId: post.id,
+          addedAt: serverTimestamp(),
+        });
+        await batch.commit();
+        showToast('Saved post to your profile');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}/bookmarks/${post.id}`);
     }
   };
 
@@ -2336,15 +3169,37 @@ export default function App() {
 
   const handleShareReview = (review: FilmReview) => {
     const shareUrl = `${window.location.origin}/?review=${review.id}`;
-    copyToClipboard(shareUrl).then(() => {
-      showToast('Review link copied');
+    const author = allProfiles[review.authorUid];
+    setShareTargetModalState({
+      title: 'Share Film Review',
+      subtitle: `${review.filmTitle} (${review.filmYear})`,
+      shareUrl,
+      sharedRef: {
+        kind: 'review',
+        itemId: review.id,
+        title: `${review.filmTitle} Review`.slice(0, 160),
+        subtitle: review.reviewText.slice(0, 220),
+        authorName: (author?.displayName || 'Critic').slice(0, 80),
+        mediaUrl: (review.posterUrl || '').slice(0, 580),
+      },
     });
   };
 
   const handleShareVideo = (video: CinemaVideo) => {
     const shareUrl = `${window.location.origin}/?reel=${video.id}`;
-    copyToClipboard(shareUrl).then(() => {
-      showToast('Video reel link copied');
+    const author = allProfiles[video.authorUid];
+    setShareTargetModalState({
+      title: 'Share Reel',
+      subtitle: video.title,
+      shareUrl,
+      sharedRef: {
+        kind: 'reel',
+        itemId: video.id,
+        title: video.title.slice(0, 160),
+        subtitle: `${video.filmTitle} · ${video.caption}`.slice(0, 220),
+        authorName: (author?.displayName || 'Filmmaker').slice(0, 80),
+        mediaUrl: (video.posterUrl || '').slice(0, 580),
+      },
     });
   };
 
@@ -2416,6 +3271,13 @@ export default function App() {
         : feedTypeFilter === 'reviews'
           ? reviewEntries
           : [...postEntries, ...reviewEntries];
+
+    if (feedTypeFilter === 'trending') {
+      return combined.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return b.createdAtMs - a.createdAtMs;
+      });
+    }
 
     if (feedMode === 'following') {
       return combined.sort((a, b) => b.createdAtMs - a.createdAtMs);
@@ -2567,6 +3429,10 @@ export default function App() {
     () => allReviews.filter((r) => Boolean(bookmarkedIds[r.id])),
     [allReviews, bookmarkedIds]
   );
+  const bookmarkedPosts = useMemo(
+    () => allPosts.filter((p) => Boolean(bookmarkedIds[p.id])),
+    [allPosts, bookmarkedIds]
+  );
   const watchlistEntries = useMemo(
     () => Object.values(watchlist).sort((a, b) => b.addedAtMs - a.addedAtMs),
     [watchlist]
@@ -2586,6 +3452,15 @@ export default function App() {
     () => notifications.filter((n) => !n.read).length,
     [notifications]
   );
+
+  const unreadMessagesCount = useMemo(() => {
+    if (!uid) return 0;
+    return conversations.reduce((sum, conv) => {
+      if (conv.hiddenBy.includes(uid) || conv.mutedBy.includes(uid)) return sum;
+      const myUnread = conv.participants[0] === uid ? conv.unreadP0 : conv.unreadP1;
+      return sum + (myUnread || 0);
+    }, 0);
+  }, [conversations, uid]);
 
   const openReportsCount = useMemo(
     () => reports.filter((r) => r.status === 'open').length,
@@ -2614,7 +3489,7 @@ export default function App() {
       id: 'messages',
       label: 'Messages',
       icon: MessageSquare,
-      badge: conversations.length > 0 ? conversations.length : undefined,
+      badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
     },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { id: 'profile', label: 'Profile', icon: User },
@@ -2636,21 +3511,48 @@ export default function App() {
     .replace(/[^a-z0-9_]/g, '')
     .slice(0, 24);
 
+  const heroSlides = [
+    {
+      image: '/src/assets/images/hero_neon_cinema_1797309580859.jpg',
+      eyebrow: 'Welcome Back!',
+      subtitle: "Let's create something amazing today!",
+      ctaLabel: 'Explore Now',
+      ctaAction: () => setActiveTab('explore'),
+    },
+    {
+      image: '/src/assets/images/hero_studio_prism_1797309581058.jpg',
+      eyebrow: 'AI Studio Spotlight',
+      subtitle: 'Craft luminous visuals & short film loops in AI Studio.',
+      ctaLabel: 'Open AI Studio',
+      ctaAction: () => setActiveTab('ai-studio'),
+    },
+    {
+      image: '/src/assets/images/hero_neon_cinema_1797309580859.jpg',
+      eyebrow: 'Cinema Reels Live',
+      subtitle: 'Watch vertical director cuts and community clips.',
+      ctaLabel: 'Watch Reels',
+      ctaAction: () => setActiveTab('reels'),
+    },
+  ] as const;
+
+  const activeHero = heroSlides[heroSlide];
+
   return (
-    <div className="relative min-h-screen bg-[#050914] bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.20),transparent_60%)] text-slate-100 font-sans selection:bg-sky-500/30 selection:text-sky-200 overflow-x-hidden">
-      {/* Ambient Bobble Floating Orbs */}
-      {themeMode === 'bobble' && activeTab !== 'reels' && (
+    <div className="relative min-h-screen bg-[#F4F7FF] dark:bg-[#040713] bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.14),transparent_60%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,0.24),transparent_62%)] text-slate-900 dark:text-slate-100 font-sans selection:bg-blue-500/25 dark:selection:bg-sky-500/30 selection:text-blue-900 dark:selection:text-sky-200 overflow-x-hidden transition-colors duration-300">
+      {/* Ambient Neon Floating Orbs */}
+      {activeTab !== 'reels' && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 overflow-hidden z-0"
         >
-          <div className="animate-bobble-a absolute -top-24 -left-20 w-96 h-96 rounded-full bg-blue-600/20 blur-3xl" />
-          <div className="animate-bobble-b absolute top-1/3 -right-24 w-[28rem] h-[28rem] rounded-full bg-sky-400/15 blur-3xl" />
+          <div className="animate-bobble-a absolute -top-28 -left-24 w-96 h-96 rounded-full bg-blue-400/20 dark:bg-blue-600/22 blur-3xl" />
+          <div className="animate-bobble-b absolute top-1/3 -right-24 w-[28rem] h-[28rem] rounded-full bg-violet-400/15 dark:bg-violet-600/18 blur-3xl" />
+          <div className="animate-bobble-a absolute -bottom-32 left-1/3 w-80 h-80 rounded-full bg-sky-400/15 dark:bg-sky-500/12 blur-3xl" />
         </div>
       )}
 
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bobble-sidebar border-r border-[#1C2B4F] flex-col justify-between p-4 z-30 overflow-y-auto">
+      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bobble-sidebar border-r border-indigo-200/80 dark:border-sky-400/15 flex-col justify-between p-4 z-30 overflow-y-auto">
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2 px-1">
             <button
@@ -2661,14 +3563,14 @@ export default function App() {
               <img
                 src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
                 alt="Magic Blue"
-                className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-900/50 group-hover:scale-105 transition-transform shrink-0"
+                className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-900/30 dark:shadow-blue-900/60 group-hover:scale-105 transition-transform shrink-0 ring-1 ring-blue-500/30"
               />
               <div className="min-w-0">
-                <span className="block font-display text-lg font-bold text-white tracking-tight truncate">
+                <span className="block font-display text-lg font-bold text-slate-900 dark:text-white tracking-tight truncate">
                   Magic Blue
                 </span>
-                <span className="block text-[10px] text-sky-400 font-medium truncate">
-                  {themeMode === 'bobble' ? 'Bobble Edition' : 'Midnight Cinema'}
+                <span className="block text-[10px] text-blue-600 dark:text-sky-400 font-semibold uppercase tracking-wider truncate">
+                  {themeMode === 'dark' ? 'Midnight Neon' : 'Daylight Glass'}
                 </span>
               </div>
             </button>
@@ -2676,18 +3578,18 @@ export default function App() {
             <button
               type="button"
               onClick={() =>
-                setThemeMode((m) => (m === 'bobble' ? 'midnight' : 'bobble'))
+                setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'))
               }
               title={
-                themeMode === 'bobble'
-                  ? 'Switch to Midnight Theme'
-                  : 'Switch to Bobble Theme'
+                themeMode === 'dark'
+                  ? 'Switch to Light Mode'
+                  : 'Switch to Midnight Dark Mode'
               }
-              aria-label="Toggle theme"
-              className="bobble-btn p-2 bg-[#0B1224] border border-[#1C2B4F] hover:border-sky-400/50 text-sky-300 shrink-0"
+              aria-label="Toggle Light/Dark theme"
+              className="bobble-btn p-2.5 bg-white/80 dark:bg-[#0D1633] border border-indigo-200 dark:border-sky-400/25 hover:border-blue-500 dark:hover:border-sky-400/60 text-blue-600 dark:text-sky-300 shrink-0"
             >
-              {themeMode === 'bobble' ? (
-                <Droplets className="w-4 h-4" />
+              {themeMode === 'dark' ? (
+                <Sun className="w-4 h-4" />
               ) : (
                 <Moon className="w-4 h-4" />
               )}
@@ -2717,8 +3619,8 @@ export default function App() {
                   }}
                   className={`bobble-btn w-full flex items-center justify-between px-3.5 py-2.5 text-sm font-semibold border whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-blue-600/25 text-sky-200 border-sky-400/40 shadow-sm shadow-blue-950/50'
-                      : 'text-slate-300 hover:bg-[#0B1224]/80 hover:text-white border-transparent'
+                      ? 'bg-gradient-to-r from-blue-600/15 via-indigo-500/15 to-violet-500/15 dark:from-blue-600/30 dark:via-indigo-600/25 dark:to-violet-600/25 text-blue-700 dark:text-white border-blue-500/40 dark:border-sky-400/45 shadow-sm shadow-blue-900/20'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-indigo-50/90 dark:hover:bg-[#0D1633]/90 hover:text-slate-900 dark:hover:text-white border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -2728,11 +3630,11 @@ export default function App() {
                   {item.badge !== undefined && item.badge > 0 && (
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums ${
-                        item.id === 'notifications'
-                          ? 'bg-blue-600 text-white'
+                        item.id === 'notifications' || item.id === 'messages'
+                          ? 'neon-cta text-white'
                           : item.id === 'admin'
                             ? 'bg-amber-500 text-slate-950'
-                            : 'bg-[#111C38] text-sky-300 border border-[#1C2B4F]'
+                            : 'bg-indigo-100 dark:bg-[#132048] text-blue-700 dark:text-sky-300 border border-indigo-200 dark:border-sky-400/20'
                       }`}
                     >
                       {item.badge}
@@ -2747,7 +3649,7 @@ export default function App() {
             <button
               type="button"
               onClick={openCreateHub}
-              className="bobble-btn w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-900/40 whitespace-nowrap"
+              className="bobble-btn neon-cta w-full py-2.5 px-4 text-white font-semibold text-sm flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Create Post</span>
@@ -2756,7 +3658,7 @@ export default function App() {
             <button
               type="button"
               onClick={openVideoUploader}
-              className="bobble-btn w-full py-2 px-4 bg-[#0B1224]/90 hover:bg-[#111C38] border border-[#1C2B4F] hover:border-sky-400/50 text-sky-300 font-semibold text-xs flex items-center justify-center gap-2 whitespace-nowrap"
+              className="bobble-btn w-full py-2 px-4 bg-white/80 dark:bg-[#0D1633]/90 hover:bg-indigo-50 dark:hover:bg-[#15224A] border border-indigo-200 dark:border-sky-400/25 hover:border-blue-400 dark:hover:border-sky-400/50 text-blue-700 dark:text-sky-300 font-semibold text-xs flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>Upload Video Reel</span>
@@ -2765,19 +3667,19 @@ export default function App() {
         </div>
 
         {/* Account Footer */}
-        <div className="pt-3 mt-3 border-t border-[#1C2B4F]">
+        <div className="pt-3 mt-3 border-t border-indigo-200/80 dark:border-sky-400/15">
           {currentProfile ? (
-            <div className="flex items-center gap-2.5 p-2 rounded-2xl hover:bg-[#0B1224] transition-colors">
+            <div className="flex items-center gap-2.5 p-2 rounded-2xl hover:bg-indigo-50 dark:hover:bg-[#0D1633] transition-colors">
               <Avatar
                 user={currentProfile}
                 size="sm"
                 onClick={() => openProfile(currentProfile.uid)}
               />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white truncate">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                   {currentProfile.displayName}
                 </p>
-                <p className="text-xs text-slate-400 font-mono truncate">
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
                   @{currentProfile.username}
                 </p>
               </div>
@@ -2785,7 +3687,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIsAuthModalOpen(true)}
                 title="Account & Sign Out"
-                className="p-2 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-[#111C38] transition-colors shrink-0"
+                className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-sky-400 hover:bg-indigo-100 dark:hover:bg-[#132048] transition-colors shrink-0"
                 aria-label="Account options"
               >
                 <LogOut className="w-4 h-4" />
@@ -2795,9 +3697,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className="bobble-btn w-full py-2.5 px-3.5 bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-semibold text-white flex items-center justify-center gap-2"
+              className="bobble-btn w-full py-2.5 px-3.5 bg-white/85 dark:bg-[#0D1633] hover:bg-indigo-50 dark:hover:bg-[#15224A] border border-indigo-200 dark:border-sky-400/25 text-sm font-semibold text-slate-900 dark:text-white flex items-center justify-center gap-2"
             >
-              <LogIn className="w-4 h-4 text-sky-400" />
+              <LogIn className="w-4 h-4 text-blue-600 dark:text-sky-400" />
               <span>Sign In with Google</span>
             </button>
           )}
@@ -2806,111 +3708,154 @@ export default function App() {
 
       {/* Mobile Top Header */}
       {activeTab !== 'reels' && (
-        <header className="md:hidden sticky top-0 z-30 bobble-sidebar border-b border-[#1C2B4F] px-3 py-2.5 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2 min-w-0 shrink-0"
-          >
-            <img
-              src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
-              alt="Magic Blue"
-              className="w-8 h-8 rounded-xl object-cover shadow shadow-blue-900/50 shrink-0"
-            />
-            <span className="font-display font-bold text-base text-white tracking-tight whitespace-nowrap">
-              Magic Blue
-            </span>
-          </button>
-
-          <div className="flex items-center gap-1.5 shrink-0">
+        <header className="md:hidden sticky top-0 z-30 bobble-sidebar border-b border-indigo-200/80 dark:border-sky-400/15 px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab('ai-studio')}
-              className={`bobble-btn p-2 border ${
-                activeTab === 'ai-studio'
-                  ? 'bg-blue-600 text-white border-sky-400'
-                  : 'bg-[#0B1224] border-[#1C2B4F] text-sky-300'
-              }`}
-              aria-label="AI Studio"
-              title="AI Studio"
+              onClick={() => {
+                setActiveTab('home');
+                setMobileSettingsOpen(false);
+              }}
+              className="flex items-center gap-2.5 min-w-0 text-left"
             >
-              <Wand2 className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('messages')}
-              className={`bobble-btn p-2 border ${
-                activeTab === 'messages'
-                  ? 'bg-blue-600 text-white border-sky-400'
-                  : 'bg-[#0B1224] border-[#1C2B4F] text-slate-200'
-              }`}
-              aria-label="Messages"
-              title="Messages"
-            >
-              <MessageSquare className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              className={`relative bobble-btn p-2 border ${
-                activeTab === 'notifications'
-                  ? 'bg-blue-600 text-white border-sky-400'
-                  : 'bg-[#0B1224] border-[#1C2B4F] text-slate-200'
-              }`}
-              aria-label="Notifications"
-              title="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-sky-400 text-[10px] font-mono font-bold text-slate-950 flex items-center justify-center">
-                  {unreadCount > 9 ? '9+' : unreadCount}
+              <img
+                src="/assets/aistudio/file_00000000af5c8211929f0c36b032e656_cd083482.png"
+                alt="Magic Blue"
+                className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-600/35 dark:shadow-blue-500/40 shrink-0 ring-1 ring-blue-400/40"
+              />
+              <div className="min-w-0">
+                <span className="block font-display font-bold text-lg text-slate-900 dark:text-white tracking-tight leading-tight truncate">
+                  Magic Blue
                 </span>
-              )}
+                <span className="block text-[11px] text-slate-500 dark:text-slate-300/80 tracking-wide truncate">
+                  Create · Explore · Share
+                </span>
+              </div>
             </button>
 
-            {isAdmin && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveTab('admin')}
-                className={`bobble-btn p-2 border ${
-                  activeTab === 'admin'
-                    ? 'bg-blue-600 text-white border-sky-400'
-                    : 'bg-[#0B1224] border-[#1C2B4F] text-amber-300'
+                onClick={() => {
+                  setActiveTab('notifications');
+                  setMobileSettingsOpen(false);
+                }}
+                className={`relative bobble-btn w-10 h-10 rounded-full flex items-center justify-center border ${
+                  activeTab === 'notifications'
+                    ? 'neon-cta text-white border-transparent'
+                    : 'bg-white/85 dark:bg-[#0D1633]/90 border-indigo-200 dark:border-sky-400/25 text-slate-700 dark:text-slate-100'
                 }`}
-                aria-label="Admin Console"
-                title="Admin Console"
+                aria-label="Notifications"
+                title="Notifications"
               >
-                <ShieldCheck className="w-4 h-4" />
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-[10px] font-mono font-bold text-white flex items-center justify-center shadow ring-2 ring-white dark:ring-[#040713]">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={() =>
-                setThemeMode((m) => (m === 'bobble' ? 'midnight' : 'bobble'))
-              }
-              className="bobble-btn p-2 bg-[#0B1224] border border-[#1C2B4F] text-sky-300"
-              aria-label="Toggle Bobble theme"
-              title="Toggle theme"
-            >
-              {themeMode === 'bobble' ? (
-                <Droplets className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsAuthModalOpen(true)}
-              className="bobble-btn px-2.5 py-1.5 bg-[#0B1224] border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center gap-1 whitespace-nowrap"
-            >
-              <LogIn className="w-3.5 h-3.5 text-sky-400" />
-              <span>{currentProfile ? 'Account' : 'Sign In'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setMobileSettingsOpen((v) => !v)}
+                className={`bobble-btn w-10 h-10 rounded-full flex items-center justify-center border ${
+                  mobileSettingsOpen
+                    ? 'neon-cta text-white border-transparent'
+                    : 'bg-white/85 dark:bg-[#0D1633]/90 border-indigo-200 dark:border-sky-400/25 text-slate-700 dark:text-slate-100'
+                }`}
+                aria-label="Settings and account menu"
+                aria-expanded={mobileSettingsOpen}
+                title="Settings & Account"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
           </div>
+
+          {/* Mobile Quick Settings & Shortcuts Panel */}
+          {mobileSettingsOpen && (
+            <div className="mt-2.5 bobble-surface p-3 space-y-1.5 animate-page-enter">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThemeMode((m) => (m === 'dark' ? 'light' : 'dark'));
+                    setMobileSettingsOpen(false);
+                  }}
+                  className="bobble-btn bobble-subcard min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2"
+                >
+                  {themeMode === 'dark' ? (
+                    <Sun className="w-4 h-4 text-amber-400 shrink-0" />
+                  ) : (
+                    <Moon className="w-4 h-4 text-blue-600 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {themeMode === 'dark' ? 'Light Mode' : 'Dark Mode'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('messages');
+                    setMobileSettingsOpen(false);
+                  }}
+                  className="bobble-btn bobble-subcard min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-between gap-2"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <MessageSquare className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
+                    <span>Messages</span>
+                  </span>
+                  {unreadMessagesCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full neon-cta text-[10px] font-mono font-bold text-white">
+                      {unreadMessagesCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('ai-studio');
+                    setMobileSettingsOpen(false);
+                  }}
+                  className="bobble-btn bobble-subcard min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2"
+                >
+                  <Wand2 className="w-4 h-4 text-violet-500 dark:text-violet-300 shrink-0" />
+                  <span className="truncate">AI Studio</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAuthModalOpen(true);
+                    setMobileSettingsOpen(false);
+                  }}
+                  className="bobble-btn bobble-subcard min-h-[44px] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2"
+                >
+                  <LogIn className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
+                  <span className="truncate">
+                    {currentProfile ? 'Account' : 'Sign In'}
+                  </span>
+                </button>
+              </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('admin');
+                    setMobileSettingsOpen(false);
+                  }}
+                  className="bobble-btn bobble-subcard w-full min-h-[42px] px-3 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 flex items-center justify-center gap-2"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Open Admin Console</span>
+                </button>
+              )}
+            </div>
+          )}
         </header>
       )}
 
@@ -2926,7 +3871,7 @@ export default function App() {
           className={`w-full flex ${
             activeTab === 'reels'
               ? 'max-w-3xl h-full p-0 sm:px-6 md:py-4'
-              : 'max-w-5xl gap-8 px-3 sm:px-6 pt-4 pb-24 md:py-6'
+              : 'max-w-5xl gap-8 px-3 sm:px-6 pt-3 pb-28 md:py-6'
           }`}
         >
           {/* Center Column */}
@@ -2935,116 +3880,293 @@ export default function App() {
               activeTab === 'reels'
                 ? 'flex-1 h-full w-full min-w-0'
                 : activeTab === 'messages'
-                  ? 'flex-1 max-w-4xl mx-auto w-full min-w-0'
-                  : 'flex-1 max-w-2xl mx-auto w-full min-w-0'
+                  ? 'flex-1 max-w-4xl mx-auto w-full min-w-0 space-y-5'
+                  : 'flex-1 max-w-2xl mx-auto w-full min-w-0 space-y-5'
             }
           >
-            {/* ==================== HOME FEED (POSTS + REVIEWS) ==================== */}
-            {activeTab === 'home' && (
-              <div className="space-y-4">
-                <div className="sticky top-[53px] md:top-0 z-20 bg-[#050914]/85 backdrop-blur-md pb-3 pt-1 space-y-2">
-                  <div className="grid grid-cols-2 p-1 bobble-surface">
-                    <button
-                      type="button"
-                      onClick={() => switchFeedMode('discover')}
-                      className={`bobble-btn py-2 text-sm font-semibold flex items-center justify-center gap-2 ${
-                        feedMode === 'discover'
-                          ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Compass className="w-4 h-4" />
-                      <span>Discover</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchFeedMode('following')}
-                      className={`bobble-btn py-2 text-sm font-semibold flex items-center justify-center gap-2 ${
-                        feedMode === 'following'
-                          ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Users className="w-4 h-4" />
-                      <span>Following</span>
-                    </button>
-                  </div>
+            {/* Desktop Top Bar (Search + AI Studio + Notifications + Profile/Account) */}
+            {activeTab !== 'reels' && (
+              <div className="hidden md:flex items-center justify-between gap-3 sticky top-3 z-20 bobble-surface px-3.5 py-2.5">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setActiveTab('explore');
+                  }}
+                  className="flex-1 flex items-center gap-2 relative"
+                >
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search creators, films, posts, or #tags..."
+                    className="w-full bobble-subcard pl-9 pr-10 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ai-studio')}
+                    title="Jump to AI Studio"
+                    aria-label="Open AI Studio"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-violet-600 dark:text-violet-300 hover:bg-violet-500/15 transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </button>
+                </form>
 
-                  {/* Feed Type Filter */}
-                  <div className="flex items-center gap-2">
-                    {(
-                      [
-                        { id: 'all', label: 'All Activity' },
-                        { id: 'posts', label: 'Photos & Clips' },
-                        { id: 'reviews', label: 'Film Reviews' },
-                      ] as const
-                    ).map((f) => (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('messages')}
+                    className={`relative bobble-btn p-2.5 border ${
+                      activeTab === 'messages'
+                        ? 'neon-cta text-white border-transparent'
+                        : 'bg-indigo-50/80 dark:bg-[#0B1228] border-indigo-200 dark:border-sky-400/20 text-slate-700 dark:text-slate-200 hover:border-blue-400'
+                    }`}
+                    aria-label="Messages"
+                    title="Messages"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    {unreadMessagesCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-gradient-to-r from-blue-500 to-violet-500 text-[10px] font-mono font-bold text-white flex items-center justify-center">
+                        {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('notifications')}
+                    className={`relative bobble-btn p-2.5 border ${
+                      activeTab === 'notifications'
+                        ? 'neon-cta text-white border-transparent'
+                        : 'bg-indigo-50/80 dark:bg-[#0B1228] border-indigo-200 dark:border-sky-400/20 text-slate-700 dark:text-slate-200 hover:border-blue-400'
+                    }`}
+                    aria-label="Notifications"
+                    title="Notifications"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-gradient-to-r from-blue-500 to-violet-500 text-[10px] font-mono font-bold text-white flex items-center justify-center">
+                        {unreadCount > 9 ? '9+' : unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentProfile) {
+                        openProfile(currentProfile.uid);
+                      } else {
+                        setIsAuthModalOpen(true);
+                      }
+                    }}
+                    className="bobble-btn flex items-center gap-2 pl-1.5 pr-3 py-1 bg-indigo-50/80 dark:bg-[#0B1228] border border-indigo-200 dark:border-sky-400/20 hover:border-blue-400"
+                    aria-label="Open profile or account"
+                  >
+                    <Avatar user={currentProfile} size="xs" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                      {currentProfile
+                        ? currentProfile.displayName.split(' ')[0]
+                        : 'Sign In'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ==================== HOME FEED (SEARCH + HERO + FILTERS + CREATE + FEED) ==================== */}
+            {activeTab === 'home' && (
+              <div className="space-y-4 animate-page-enter">
+                {/* Mobile Front-Page Rounded Search Bar */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setActiveTab('explore');
+                  }}
+                  className="md:hidden relative flex items-center"
+                >
+                  <Search className="w-4 h-4 text-slate-400 dark:text-sky-300/80 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search anything..."
+                    className="w-full bobble-surface rounded-full pl-11 pr-12 py-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:border-blue-500 dark:focus:border-sky-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ai-studio')}
+                    title="Open AI Studio"
+                    aria-label="Open AI Studio"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-blue-600 dark:text-sky-300 hover:bg-blue-500/15 transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                  </button>
+                </form>
+
+                {/* 1. Welcome Hero Banner + External Dots */}
+                <div className="space-y-2.5">
+                  <section className="relative rounded-3xl overflow-hidden border border-indigo-300/60 dark:border-sky-400/35 shadow-2xl shadow-blue-950/35 dark:shadow-blue-950/75 bg-gradient-to-br from-blue-900 via-indigo-950 to-violet-950 animate-gradient-shift">
+                    <img
+                      src={activeHero.image}
+                      alt={activeHero.eyebrow}
+                      className="absolute inset-0 w-full h-full object-cover object-right opacity-85 transition-opacity duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#061133] via-[#0B1B4D]/88 to-transparent" />
+
+                    <div className="relative z-10 p-5 sm:p-7 flex flex-col justify-between min-h-[180px] sm:min-h-[215px]">
+                      <div className="max-w-[78%] sm:max-w-md space-y-2 my-auto">
+                        <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight leading-tight">
+                          {heroSlide === 0 && currentProfile
+                            ? `Welcome Back, ${currentProfile.displayName.split(' ')[0]}!`
+                            : activeHero.eyebrow}
+                        </h1>
+                        <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed">
+                          {activeHero.subtitle}
+                        </p>
+                        <div className="pt-2">
+                          <button
+                            type="button"
+                            onClick={activeHero.ctaAction}
+                            className="bobble-btn neon-cta px-5 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-2"
+                          >
+                            <span>{activeHero.ctaLabel}</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Carousel Pagination Dots Below Hero */}
+                  <div
+                    className="flex items-center justify-center gap-1.5"
+                    role="tablist"
+                    aria-label="Hero showcase slides"
+                  >
+                    {heroSlides.map((slide, idx) => (
                       <button
-                        key={f.id}
+                        key={slide.eyebrow}
                         type="button"
-                        onClick={() => setFeedTypeFilter(f.id)}
-                        className={`bobble-btn px-3 py-1 text-xs font-semibold border whitespace-nowrap ${
-                          feedTypeFilter === f.id
-                            ? 'bg-blue-600/25 text-sky-200 border-sky-400/45'
-                            : 'bg-[#0B1224]/70 text-slate-400 border-[#1C2B4F] hover:text-white'
+                        onClick={() => setHeroSlide(idx as 0 | 1 | 2)}
+                        aria-label={`Show ${slide.eyebrow}`}
+                        className={`h-2 rounded-full transition-all ${
+                          heroSlide === idx
+                            ? 'w-5 bg-blue-600 dark:bg-white shadow-sm shadow-sky-400/50'
+                            : 'w-2 bg-slate-300 dark:bg-white/30 hover:bg-blue-400 dark:hover:bg-white/60'
                         }`}
-                      >
-                        {f.label}
-                      </button>
+                      />
                     ))}
                   </div>
                 </div>
 
-                {/* Quick Create Card (Photo, Video, Review, AI Studio) */}
-                <div className="bobble-surface p-3.5 space-y-3">
+                {/* 2. Category Filter Pills Row */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {(
+                    [
+                      { id: 'all', label: 'All Activity', icon: LayoutGrid },
+                      { id: 'posts', label: 'Photos & Clips', icon: ImageIcon },
+                      { id: 'reviews', label: 'Film Reviews', icon: Clapperboard },
+                      { id: 'trending', label: 'Trending', icon: TrendingUp },
+                    ] as const
+                  ).map((f) => {
+                    const Icon = f.icon;
+                    const isActive = feedMode === 'discover' && feedTypeFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          if (feedMode !== 'discover') switchFeedMode('discover');
+                          setFeedTypeFilter(f.id);
+                        }}
+                        className={`bobble-btn shrink-0 min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                          isActive
+                            ? 'neon-cta text-white border-transparent'
+                            : 'bg-white/85 dark:bg-[#0B1228]/85 text-slate-600 dark:text-slate-200 border-indigo-200/80 dark:border-sky-400/20 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{f.label}</span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedTypeFilter('all');
+                      switchFeedMode('following');
+                    }}
+                    className={`bobble-btn shrink-0 min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 whitespace-nowrap ${
+                      feedMode === 'following'
+                        ? 'neon-cta text-white border-transparent'
+                        : 'bg-white/85 dark:bg-[#0B1228]/85 text-slate-600 dark:text-slate-200 border-indigo-200/80 dark:border-sky-400/20 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Following</span>
+                  </button>
+                </div>
+
+                {/* 3. Unified 4-Column Quick Create Bar */}
+                <section
+                  aria-label="Quick create shortcuts"
+                  className="bobble-surface grid grid-cols-4 divide-x divide-indigo-200/70 dark:divide-sky-400/15 py-3.5 px-1"
+                >
                   <button
                     type="button"
                     onClick={openCreateHub}
-                    className="w-full flex items-center gap-3 text-left group"
+                    className="bobble-btn flex flex-col items-center justify-center gap-1.5 px-1 py-1 group"
                   >
-                    <Avatar user={currentProfile} size="sm" />
-                    <span className="text-sm text-slate-400 group-hover:text-slate-200 truncate flex-1">
-                      {currentProfile
-                        ? `Share a photo, video reel, or review, ${currentProfile.displayName.split(' ')[0]}...`
-                        : 'Sign in to post photos, reels, AI art, or film reviews...'}
+                    <span className="w-11 h-11 rounded-full bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/40 group-hover:scale-105 transition-transform">
+                      <ImageIcon className="w-5 h-5" />
+                    </span>
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      Photo
                     </span>
                   </button>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-[#1C2B4F]/70">
-                    <button
-                      type="button"
-                      onClick={openCreateHub}
-                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-sky-300 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5" />
-                      <span>Photo</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openVideoUploader}
-                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Video</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openComposerForFilm(null)}
-                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <PenLine className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Review</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('ai-studio')}
-                      className="bobble-btn px-2.5 py-2 bg-[#050914]/80 hover:bg-blue-600/20 border border-[#1C2B4F] text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-                      <span>AI Studio</span>
-                    </button>
-                  </div>
-                </div>
+                  <button
+                    type="button"
+                    onClick={openVideoUploader}
+                    className="bobble-btn flex flex-col items-center justify-center gap-1.5 px-1 py-1 group"
+                  >
+                    <span className="w-11 h-11 rounded-full bg-gradient-to-br from-cyan-400 via-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-cyan-500/35 group-hover:scale-105 transition-transform">
+                      <Play className="w-5 h-5 fill-white/90" />
+                    </span>
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      Video
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openComposerForFilm(null)}
+                    className="bobble-btn flex flex-col items-center justify-center gap-1.5 px-1 py-1 group"
+                  >
+                    <span className="w-11 h-11 rounded-full bg-gradient-to-br from-blue-500 via-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/40 group-hover:scale-105 transition-transform">
+                      <PenLine className="w-5 h-5" />
+                    </span>
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      Review
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ai-studio')}
+                    className="bobble-btn flex flex-col items-center justify-center gap-1.5 px-1 py-1 group"
+                  >
+                    <span className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-500 via-violet-600 to-fuchsia-600 text-white flex items-center justify-center shadow-lg shadow-violet-500/40 group-hover:scale-105 transition-transform">
+                      <Sparkles className="w-5 h-5" />
+                    </span>
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      AI Studio
+                    </span>
+                  </button>
+                </section>
 
                 {/* Feed Cards */}
                 {isFeedLoading ? (
@@ -3054,17 +4176,17 @@ export default function App() {
                   </div>
                 ) : displayedFeedItems.length === 0 ? (
                   <div className="bobble-surface p-10 text-center space-y-3">
-                    <Clapperboard className="w-10 h-10 text-sky-400/50 mx-auto" />
-                    <h3 className="font-display text-lg font-semibold text-white">
+                    <Clapperboard className="w-10 h-10 text-blue-500/60 dark:text-sky-400/60 mx-auto" />
+                    <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
                       Your Following feed is quiet
                     </h3>
-                    <p className="text-sm text-slate-400 max-w-xs mx-auto">
+                    <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xs mx-auto">
                       Follow creators and cinephiles in Explore or Discover to see their posts and film reviews here.
                     </p>
                     <button
                       type="button"
                       onClick={() => switchFeedMode('discover')}
-                      className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm"
+                      className="bobble-btn neon-cta px-5 py-2.5 text-white font-semibold text-sm"
                     >
                       Explore Discover
                     </button>
@@ -3095,8 +4217,10 @@ export default function App() {
                             currentUid={uid}
                             isFollowing={isFollowingUid(author.uid)}
                             isLiked={isLiked}
+                            isBookmarked={Boolean(bookmarkedIds[post.id])}
                             onToggleFollow={handleToggleFollow}
                             onToggleLike={handleTogglePostLike}
+                            onToggleBookmark={handleTogglePostBookmark}
                             onOpenComments={setActiveCommentPostId}
                             onShare={handleSharePost}
                             onOpenProfile={openProfile}
@@ -3172,7 +4296,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={handleLoadMore}
-                            className="bobble-btn w-full py-3 bg-[#0B1224] hover:bg-[#111C38] border border-[#1C2B4F] text-sm font-medium text-sky-400"
+                            className="bobble-btn bobble-surface w-full py-3 hover:border-blue-400 dark:hover:border-sky-400/50 text-sm font-semibold text-blue-600 dark:text-sky-400"
                           >
                             Load more posts &amp; reviews
                           </button>
@@ -3182,7 +4306,7 @@ export default function App() {
 
                     {!hasMoreFeedItems && displayedFeedItems.length > 0 && (
                       <div className="text-center py-6 text-xs text-slate-500 flex items-center justify-center gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-sky-400/80" />
+                        <Sparkles className="w-3.5 h-3.5 text-blue-500 dark:text-sky-400/80" />
                         <span>End of the feed — you’re all caught up</span>
                       </div>
                     )}
@@ -3193,7 +4317,7 @@ export default function App() {
 
             {/* ==================== EXPLORE (CREATORS, TRENDING POSTS & FILMS) ==================== */}
             {activeTab === 'explore' && (
-              <div className="space-y-5">
+              <div className="space-y-5 animate-page-enter">
                 <div className="space-y-3">
                   <div className="relative">
                     <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -3202,13 +4326,13 @@ export default function App() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Explore creators, trending posts, films, or #tags..."
-                      className="w-full bobble-surface focus:border-sky-400 focus:outline-none pl-12 pr-10 py-3.5 text-sm text-white placeholder-slate-500"
+                      className="w-full bobble-surface focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none pl-12 pr-10 py-3.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-[#111C38]"
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-indigo-100 dark:hover:bg-[#132048]"
                         aria-label="Clear search"
                       >
                         <X className="w-4 h-4" />
@@ -3231,8 +4355,8 @@ export default function App() {
                           }}
                           className={`bobble-btn shrink-0 px-3 py-1.5 text-xs font-medium border ${
                             active
-                              ? 'bg-blue-600 text-white border-sky-400 font-semibold'
-                              : 'bg-[#0B1224] text-slate-300 border-[#1C2B4F] hover:border-sky-400/50 hover:text-sky-300'
+                              ? 'neon-cta text-white border-transparent font-semibold'
+                              : 'bg-white/80 dark:bg-[#0B1228] text-slate-700 dark:text-slate-300 border-indigo-200 dark:border-sky-400/20 hover:border-blue-400 dark:hover:border-sky-400/50 hover:text-blue-600 dark:hover:text-sky-300'
                           }`}
                         >
                           #{tag}
@@ -3258,8 +4382,8 @@ export default function App() {
                         onClick={() => setSearchFilter(tab.id)}
                         className={`bobble-btn px-3.5 py-1.5 text-xs font-semibold border whitespace-nowrap ${
                           searchFilter === tab.id
-                            ? 'bg-blue-600/25 text-sky-200 border-sky-400/45'
-                            : 'bg-[#0B1224] text-slate-400 border-[#1C2B4F] hover:text-white'
+                            ? 'bg-gradient-to-r from-blue-600/20 to-violet-600/20 dark:from-blue-600/35 dark:to-violet-600/35 text-blue-700 dark:text-white border-blue-500/45 dark:border-sky-400/50'
+                            : 'bg-white/80 dark:bg-[#0B1228] text-slate-600 dark:text-slate-400 border-indigo-200 dark:border-sky-400/20 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
                         {tab.label}
@@ -3272,8 +4396,8 @@ export default function App() {
                 {(searchFilter === 'all' || searchFilter === 'creators') && (
                   <section className="space-y-2.5">
                     <div className="flex items-center justify-between px-1">
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5 text-sky-400" />
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                         Discover Creators
                       </h2>
                     </div>
@@ -3288,7 +4412,7 @@ export default function App() {
                           return (
                             <div
                               key={u.uid}
-                              className="bobble-surface hover:border-sky-400/40 p-3.5 flex items-center justify-between gap-2.5 transition-colors"
+                              className="bobble-surface hover:border-blue-400/50 dark:hover:border-sky-400/45 p-3.5 flex items-center justify-between gap-2.5 transition-all"
                             >
                               <div
                                 onClick={() => openProfile(u.uid)}
@@ -3297,14 +4421,14 @@ export default function App() {
                                 <Avatar user={u} size="md" />
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5">
-                                    <p className="font-semibold text-sm text-white truncate">
+                                    <p className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                                       {u.displayName}
                                     </p>
                                     {u.verified && (
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
                                     )}
                                   </div>
-                                  <p className="text-xs text-slate-400 truncate font-mono">
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate font-mono">
                                     @{u.username} · {u.followersCount} followers
                                   </p>
                                   <p className="text-xs text-slate-500 truncate mt-0.5">
@@ -3317,7 +4441,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => handleStartConversation(u.uid)}
-                                    className="bobble-btn p-2 bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] text-sky-300"
+                                    className="bobble-btn p-2 bg-indigo-50 dark:bg-[#080E22] hover:bg-blue-500/15 border border-indigo-200 dark:border-sky-400/20 text-blue-600 dark:text-sky-300"
                                     aria-label={`Message ${u.displayName}`}
                                     title="Send private message"
                                   >
@@ -3329,8 +4453,8 @@ export default function App() {
                                   onClick={() => handleToggleFollow(u.uid)}
                                   className={`bobble-btn px-3 py-1.5 text-xs font-semibold border whitespace-nowrap ${
                                     following
-                                      ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
-                                      : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
+                                      ? 'bg-indigo-50 dark:bg-[#132048] text-slate-700 dark:text-slate-300 hover:bg-indigo-100 dark:hover:bg-[#192B5C] border-indigo-200 dark:border-sky-400/20'
+                                      : 'neon-cta text-white border-transparent'
                                   }`}
                                 >
                                   {following ? 'Following' : 'Follow'}
@@ -3347,8 +4471,8 @@ export default function App() {
                 {/* Trending Posts */}
                 {(searchFilter === 'all' || searchFilter === 'trending') && (
                   <section className="space-y-3">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans px-1 flex items-center gap-1.5">
-                      <Flame className="w-3.5 h-3.5 text-amber-400" />
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans px-1 flex items-center gap-1.5">
+                      <Flame className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                       Trending Posts
                     </h2>
                     {searchResults.trendingPosts.length === 0 ? (
@@ -3371,8 +4495,10 @@ export default function App() {
                               currentUid={uid}
                               isFollowing={isFollowingUid(author.uid)}
                               isLiked={isLiked}
+                              isBookmarked={Boolean(bookmarkedIds[post.id])}
                               onToggleFollow={handleToggleFollow}
                               onToggleLike={handleTogglePostLike}
+                              onToggleBookmark={handleTogglePostBookmark}
                               onOpenComments={setActiveCommentPostId}
                               onShare={handleSharePost}
                               onOpenProfile={openProfile}
@@ -3400,7 +4526,7 @@ export default function App() {
                 {/* Matching Films Grid */}
                 {(searchFilter === 'all' || searchFilter === 'films') && (
                   <section className="space-y-3">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans px-1">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans px-1">
                       Film Catalog
                     </h2>
                     {searchResults.films.length === 0 ? (
@@ -3415,12 +4541,12 @@ export default function App() {
                           return (
                             <div
                               key={film.id}
-                              className="bobble-surface hover:border-sky-400/40 overflow-hidden flex flex-col group transition-colors"
+                              className="bobble-surface hover:border-blue-400/50 dark:hover:border-sky-400/45 overflow-hidden flex flex-col group transition-all"
                             >
                               <button
                                 type="button"
                                 onClick={() => setActiveFilmId(film.id)}
-                                className="relative aspect-[3/4] w-full overflow-hidden bg-[#050914] text-left"
+                                className="relative aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-[#050914] text-left"
                               >
                                 <FilmPosterImage
                                   posterUrl={film.posterUrl}
@@ -3435,25 +4561,27 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setActiveFilmId(film.id)}
-                                    className="font-display text-sm font-semibold text-white hover:text-sky-400 text-left line-clamp-1 transition-colors"
+                                    className="font-display text-sm font-semibold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-sky-400 text-left line-clamp-1 transition-colors"
                                   >
                                     {film.title}
                                   </button>
-                                  <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                     <span className="font-mono">{film.year}</span> · {film.director}
                                   </p>
                                 </div>
-                                <div className="flex items-center justify-between pt-1 border-t border-[#1C2B4F]/80">
-                                  <span className="font-mono text-xs text-amber-400 tabular-nums">
-                                    {stat ? `★ ${stat.avg.toFixed(1)}` : 'Unrated'}
+                                <div className="flex items-center justify-between pt-1 border-t border-indigo-100 dark:border-sky-400/15">
+                                  <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {stat
+                                      ? `${stat.count} ${stat.count === 1 ? 'review' : 'reviews'}`
+                                      : 'No reviews'}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleToggleWatchlist(film)}
-                                    className={`text-xs font-medium transition-colors ${
+                                    className={`text-xs font-semibold transition-colors ${
                                       inWatchlist
-                                        ? 'text-sky-400'
-                                        : 'text-slate-400 hover:text-white'
+                                        ? 'text-blue-600 dark:text-sky-400'
+                                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                                     }`}
                                     aria-label={
                                       inWatchlist ? 'Remove from watchlist' : 'Add to watchlist'
@@ -3474,7 +4602,7 @@ export default function App() {
                 {/* Matching Reviews */}
                 {(searchFilter === 'all' || searchFilter === 'reviews') && (
                   <section className="space-y-3">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-sans px-1">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans px-1">
                       Trending Reviews
                     </h2>
                     {searchResults.reviews.length === 0 ? (
@@ -3560,13 +4688,34 @@ export default function App() {
               <MessagesView
                 currentUid={uid}
                 profiles={allProfiles}
+                presenceMap={presenceMap}
                 conversations={conversations}
                 activeConversationId={activeConversationId}
                 messages={directMessages}
+                reactions={conversationReactions}
+                blockedUids={blockedUids}
+                conversationBlockedByPeer={conversationBlockedByPeer}
                 onSelectConversation={setActiveConversationId}
                 onStartConversation={handleStartConversation}
-                onSendMessage={handleSendDirectMessage}
+                onSendRichMessage={handleSendRichMessage}
+                onEditMessage={handleEditMessage}
                 onDeleteMessage={handleDeleteDirectMessage}
+                onToggleReaction={handleToggleReaction}
+                onTypingSignal={handleTypingSignal}
+                onToggleMute={handleToggleMute}
+                onClearChat={handleClearChat}
+                onDeleteConversation={handleDeleteConversation}
+                onToggleBlockUser={handleToggleBlockUser}
+                onForwardMessageToUser={handleForwardMessageToUser}
+                onReportUser={(targetProfile) =>
+                  setReportTarget({
+                    targetType: 'user',
+                    targetId: targetProfile.uid,
+                    targetLabel: `@${targetProfile.username}`,
+                    targetAuthorUid: targetProfile.uid,
+                  })
+                }
+                onOpenSharedContent={handleOpenSharedContent}
                 onOpenProfile={openProfile}
                 onRequestAuth={() => setIsAuthModalOpen(true)}
               />
@@ -3574,13 +4723,13 @@ export default function App() {
 
             {/* ==================== NOTIFICATIONS ==================== */}
             {activeTab === 'notifications' && (
-              <div className="space-y-4">
+              <div className="space-y-4 animate-page-enter">
                 <div className="flex items-center justify-between px-1">
                   <div>
-                    <h1 className="font-display text-2xl font-bold text-white">
+                    <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
                       Notifications
                     </h1>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Likes, comments, follows, and direct messages
                     </p>
                   </div>
@@ -3588,7 +4737,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={markAllNotificationsRead}
-                      className="bobble-btn inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-sky-300 text-xs font-semibold"
+                      className="bobble-btn inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-500/15 hover:bg-blue-500/25 text-blue-700 dark:text-sky-300 text-xs font-semibold"
                     >
                       <Check className="w-3.5 h-3.5" />
                       Mark all read
@@ -3598,22 +4747,22 @@ export default function App() {
 
                 {!currentProfile ? (
                   <div className="bobble-surface p-8 text-center space-y-3">
-                    <Bell className="w-9 h-9 text-sky-400/50 mx-auto" />
-                    <p className="text-sm text-slate-300">
+                    <Bell className="w-9 h-9 text-blue-500/50 dark:text-sky-400/50 mx-auto" />
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
                       Sign in with Google to receive live alerts for likes, comments, follows, and messages.
                     </p>
                     <button
                       type="button"
                       onClick={() => setIsAuthModalOpen(true)}
-                      className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold"
+                      className="bobble-btn neon-cta px-5 py-2.5 text-white text-sm font-semibold"
                     >
                       Sign In
                     </button>
                   </div>
                 ) : notifications.length === 0 ? (
                   <div className="bobble-surface p-10 text-center space-y-2">
-                    <Bell className="w-9 h-9 text-sky-400/50 mx-auto" />
-                    <p className="text-sm font-medium text-slate-300">
+                    <Bell className="w-9 h-9 text-blue-500/50 dark:text-sky-400/50 mx-auto" />
+                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                       No notifications yet
                     </p>
                     <p className="text-xs text-slate-500">
@@ -3621,7 +4770,7 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="bobble-surface divide-y divide-[#1C2B4F]/80 overflow-hidden">
+                  <div className="bobble-surface divide-y divide-indigo-100 dark:divide-sky-400/15 overflow-hidden">
                     {notifications.map((n) => {
                       const actor = allProfiles[n.actorUid] || {
                         uid: n.actorUid,
@@ -3659,14 +4808,14 @@ export default function App() {
                               setActiveCommentReviewId(reviewRef.id);
                             }
                           }}
-                          className={`p-4 flex items-center gap-3.5 cursor-pointer transition-colors hover:bg-[#111C38]/70 ${
-                            !n.read ? 'bg-blue-600/10' : ''
+                          className={`p-4 flex items-center gap-3.5 cursor-pointer transition-colors hover:bg-indigo-50/80 dark:hover:bg-[#132048]/60 ${
+                            !n.read ? 'bg-blue-500/10' : ''
                           }`}
                         >
                           <Avatar user={actor} size="md" />
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm text-slate-200 leading-snug">
-                              <span className="font-semibold text-white">
+                            <p className="text-sm text-slate-700 dark:text-slate-200 leading-snug">
+                              <span className="font-semibold text-slate-900 dark:text-white">
                                 {actor.displayName}
                               </span>{' '}
                               {n.message}
@@ -3676,7 +4825,7 @@ export default function App() {
                             </p>
                           </div>
                           {reviewRef && (
-                            <div className="w-10 aspect-[3/4] rounded overflow-hidden border border-[#1C2B4F] shrink-0">
+                            <div className="w-10 aspect-[3/4] rounded overflow-hidden border border-indigo-200 dark:border-sky-400/20 shrink-0">
                               <FilmPosterImage
                                 posterUrl={reviewRef.posterUrl}
                                 title={reviewRef.filmTitle}
@@ -3685,7 +4834,7 @@ export default function App() {
                             </div>
                           )}
                           {!n.read && (
-                            <span className="w-2 h-2 rounded-full bg-sky-400 shrink-0" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-blue-500 to-violet-500 shrink-0" />
                           )}
                         </div>
                       );
@@ -3697,24 +4846,26 @@ export default function App() {
 
             {/* ==================== PROFILE (FOLLOWERS, FOLLOWING & POSTS) ==================== */}
             {activeTab === 'profile' && (
-              <div className="space-y-5">
+              <div className="space-y-5 animate-page-enter">
                 <div className="bobble-surface overflow-hidden">
-                  <div className="h-24 bg-gradient-to-r from-blue-900/80 via-[#111C38] to-sky-900/50 border-b border-[#1C2B4F]" />
+                  <div className="h-28 bg-gradient-to-r from-blue-600 via-indigo-700 to-violet-700 animate-gradient-shift border-b border-indigo-200 dark:border-sky-400/20 relative">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(56,189,248,0.35),transparent_55%)]" />
+                  </div>
                   <div className="px-5 pb-5">
-                    <div className="flex items-end justify-between -mt-10 mb-3.5 gap-3">
+                    <div className="flex items-end justify-between -mt-10 mb-3.5 gap-3 relative z-10">
                       <Avatar
                         user={viewedUser}
                         size="lg"
-                        className="ring-4 ring-[#0B1224]"
+                        className="ring-4 ring-white dark:ring-[#0B1228]"
                       />
                       <div className="flex items-center gap-2 pb-1 flex-wrap justify-end">
                         {isViewingOwnProfile ? (
                           <button
                             type="button"
                             onClick={() => setIsEditProfileOpen(true)}
-                            className="bobble-btn px-4 py-2 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs sm:text-sm font-semibold text-white inline-flex items-center gap-1.5"
+                            className="bobble-btn px-4 py-2 bg-white dark:bg-[#0D1633] hover:bg-indigo-50 dark:hover:bg-[#15234C] border border-indigo-200 dark:border-sky-400/25 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5"
                           >
-                            <Edit3 className="w-3.5 h-3.5 text-sky-400" />
+                            <Edit3 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                             Edit Profile
                           </button>
                         ) : (
@@ -3723,7 +4874,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => handleStartConversation(viewedUser.uid)}
-                                className="bobble-btn px-3.5 py-2 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs sm:text-sm font-semibold text-sky-300 inline-flex items-center gap-1.5"
+                                className="bobble-btn px-3.5 py-2 bg-white dark:bg-[#0D1633] hover:bg-indigo-50 dark:hover:bg-[#15234C] border border-indigo-200 dark:border-sky-400/25 text-xs sm:text-sm font-semibold text-blue-600 dark:text-sky-300 inline-flex items-center gap-1.5"
                               >
                                 <MessageSquare className="w-4 h-4" />
                                 Message
@@ -3734,8 +4885,8 @@ export default function App() {
                               onClick={() => handleToggleFollow(viewedUser.uid)}
                               className={`bobble-btn px-4 py-2 text-sm font-semibold inline-flex items-center gap-1.5 border ${
                                 isFollowingUid(viewedUser.uid)
-                                  ? 'bg-[#111C38] text-slate-200 hover:bg-[#16254A] border-[#1C2B4F]'
-                                  : 'bg-blue-600 text-white hover:bg-blue-500 border-sky-400/40'
+                                  ? 'bg-indigo-50 dark:bg-[#132048] text-slate-700 dark:text-slate-200 hover:bg-indigo-100 dark:hover:bg-[#192B5C] border-indigo-200 dark:border-sky-400/25'
+                                  : 'neon-cta text-white border-transparent'
                               }`}
                             >
                               {isFollowingUid(viewedUser.uid) ? (
@@ -3761,7 +4912,7 @@ export default function App() {
                                     targetAuthorUid: viewedUser.uid,
                                   })
                                 }
-                                className="bobble-btn p-2 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-slate-400 hover:text-amber-300"
+                                className="bobble-btn p-2 bg-white dark:bg-[#0D1633] hover:bg-indigo-50 dark:hover:bg-[#15234C] border border-indigo-200 dark:border-sky-400/25 text-slate-500 dark:text-slate-400 hover:text-amber-500 dark:hover:text-amber-300"
                                 aria-label="Report user"
                                 title="Report user"
                               >
@@ -3775,93 +4926,93 @@ export default function App() {
 
                     <div className="space-y-1">
                       <div className="flex items-center gap-1.5">
-                        <h1 className="font-display text-2xl font-bold text-white">
+                        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
                           {viewedUser.displayName}
                         </h1>
                         {viewedUser.verified && (
-                          <CheckCircle2 className="w-4 h-4 text-sky-400" />
+                          <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                         )}
                         {viewedUser.suspended && (
-                          <span className="text-xs font-semibold text-red-400">
+                          <span className="text-xs font-semibold text-red-500 dark:text-red-400">
                             · Suspended
                           </span>
                         )}
                       </div>
-                      <p className="font-mono text-xs text-slate-400">
+                      <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
                         @{viewedUser.username}
                       </p>
                     </div>
 
                     {viewedUser.bio && (
-                      <p className="text-sm text-slate-200 mt-3 leading-relaxed">
+                      <p className="text-sm text-slate-700 dark:text-slate-200 mt-3 leading-relaxed">
                         {viewedUser.bio}
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs text-slate-500 dark:text-slate-400">
                       {viewedUser.location && (
                         <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                          <MapPin className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                           {viewedUser.location}
                         </span>
                       )}
                       {viewedUser.favoriteDirector && (
                         <span className="inline-flex items-center gap-1">
-                          <Clapperboard className="w-3.5 h-3.5 text-sky-400" />
+                          <Clapperboard className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
                           Favorite Director: {viewedUser.favoriteDirector}
                         </span>
                       )}
                     </div>
 
                     {viewedUser.favoriteFilms && viewedUser.favoriteFilms.length > 0 && (
-                      <p className="text-xs text-slate-400 mt-2">
-                        <span className="text-slate-500 uppercase tracking-wider text-[10px] font-semibold mr-2">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                        <span className="text-slate-400 dark:text-slate-500 uppercase tracking-wider text-[10px] font-semibold mr-2">
                           Favorites
                         </span>
                         {viewedUser.favoriteFilms.join(' · ')}
                       </p>
                     )}
 
-                    <div className="grid grid-cols-4 gap-2 mt-5 pt-4 border-t border-[#1C2B4F]/80 text-center">
+                    <div className="grid grid-cols-4 gap-2 mt-5 pt-4 border-t border-indigo-100 dark:border-sky-400/15 text-center">
                       <button
                         type="button"
                         onClick={() => setProfileSection('posts')}
-                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                        className="bobble-subcard hover:border-blue-400 dark:hover:border-sky-400/40 py-2.5 transition-colors"
                       >
-                        <p className="font-mono text-base font-bold text-white tabular-nums">
+                        <p className="font-mono text-base font-bold text-slate-900 dark:text-white tabular-nums">
                           {profilePosts.length + profileReviews.length}
                         </p>
-                        <p className="text-[11px] text-slate-400">Posts</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Posts</p>
                       </button>
                       <button
                         type="button"
                         onClick={() => setProfileSection('reels')}
-                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                        className="bobble-subcard hover:border-blue-400 dark:hover:border-sky-400/40 py-2.5 transition-colors"
                       >
-                        <p className="font-mono text-base font-bold text-white tabular-nums">
+                        <p className="font-mono text-base font-bold text-slate-900 dark:text-white tabular-nums">
                           {profileVideos.length}
                         </p>
-                        <p className="text-[11px] text-slate-400">Reels</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Reels</p>
                       </button>
                       <button
                         type="button"
                         onClick={() => void openFollowersModal('followers', viewedUser)}
-                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                        className="bobble-subcard hover:border-blue-400 dark:hover:border-sky-400/40 py-2.5 transition-colors"
                       >
-                        <p className="font-mono text-base font-bold text-white tabular-nums">
+                        <p className="font-mono text-base font-bold text-slate-900 dark:text-white tabular-nums">
                           {viewedUser.followersCount.toLocaleString()}
                         </p>
-                        <p className="text-[11px] text-slate-400">Followers</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Followers</p>
                       </button>
                       <button
                         type="button"
                         onClick={() => void openFollowersModal('following', viewedUser)}
-                        className="bg-[#050914]/75 hover:bg-[#111C38] rounded-xl py-2.5 border border-[#1C2B4F]/50 transition-colors"
+                        className="bobble-subcard hover:border-blue-400 dark:hover:border-sky-400/40 py-2.5 transition-colors"
                       >
-                        <p className="font-mono text-base font-bold text-white tabular-nums">
+                        <p className="font-mono text-base font-bold text-slate-900 dark:text-white tabular-nums">
                           {viewedUser.followingCount}
                         </p>
-                        <p className="text-[11px] text-slate-400">Following</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">Following</p>
                       </button>
                     </div>
                   </div>
@@ -3875,8 +5026,8 @@ export default function App() {
                       onClick={() => setProfileSection('posts')}
                       className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                         profileSection === 'posts'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'neon-cta text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       Posts ({profilePosts.length})
@@ -3886,8 +5037,8 @@ export default function App() {
                       onClick={() => setProfileSection('reviews')}
                       className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                         profileSection === 'reviews'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'neon-cta text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       Reviews ({profileReviews.length})
@@ -3897,8 +5048,8 @@ export default function App() {
                       onClick={() => setProfileSection('reels')}
                       className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                         profileSection === 'reels'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'neon-cta text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       Reels ({profileVideos.length})
@@ -3910,8 +5061,8 @@ export default function App() {
                           onClick={() => setProfileSection('watchlist')}
                           className={`bobble-btn px-3 py-1.5 text-xs font-semibold ${
                             profileSection === 'watchlist'
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-400 hover:text-white'
+                              ? 'neon-cta text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           Watchlist ({watchlistEntries.length})
@@ -3921,12 +5072,12 @@ export default function App() {
                           onClick={() => setProfileSection('bookmarks')}
                           className={`bobble-btn px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 ${
                             profileSection === 'bookmarks'
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-400 hover:text-white'
+                              ? 'neon-cta text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           <Bookmark className="w-3 h-3" />
-                          Saved ({bookmarkedReviews.length})
+                          Saved ({bookmarkedReviews.length + bookmarkedPosts.length})
                         </button>
                       </>
                     )}
@@ -3939,8 +5090,8 @@ export default function App() {
                         onClick={() => setProfileLayout('grid')}
                         className={`p-1.5 rounded-lg transition-colors ${
                           profileLayout === 'grid'
-                            ? 'bg-[#111C38] text-sky-400'
-                            : 'text-slate-400 hover:text-white'
+                            ? 'bg-indigo-100 dark:bg-[#132048] text-blue-600 dark:text-sky-400'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                         aria-label="Poster grid view"
                       >
@@ -3951,8 +5102,8 @@ export default function App() {
                         onClick={() => setProfileLayout('list')}
                         className={`p-1.5 rounded-lg transition-colors ${
                           profileLayout === 'list'
-                            ? 'bg-[#111C38] text-sky-400'
-                            : 'text-slate-400 hover:text-white'
+                            ? 'bg-indigo-100 dark:bg-[#132048] text-blue-600 dark:text-sky-400'
+                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                         }`}
                         aria-label="List view"
                       >
@@ -3966,15 +5117,15 @@ export default function App() {
                 {profileSection === 'posts' ? (
                   profilePosts.length === 0 ? (
                     <div className="bobble-surface p-10 text-center space-y-3">
-                      <ImageIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
-                      <p className="text-sm font-medium text-slate-300">
+                      <ImageIcon className="w-8 h-8 text-blue-500/50 dark:text-sky-400/50 mx-auto" />
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                         No photo or studio posts yet
                       </p>
                       {isViewingOwnProfile && (
                         <button
                           type="button"
                           onClick={openCreateHub}
-                          className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                          className="bobble-btn neon-cta px-4 py-2 text-white text-xs font-semibold"
                         >
                           Create Photo Post
                         </button>
@@ -3995,8 +5146,10 @@ export default function App() {
                             currentUid={uid}
                             isFollowing={isFollowingUid(author.uid)}
                             isLiked={isLiked}
+                            isBookmarked={Boolean(bookmarkedIds[post.id])}
                             onToggleFollow={handleToggleFollow}
                             onToggleLike={handleTogglePostLike}
+                            onToggleBookmark={handleTogglePostBookmark}
                             onOpenComments={setActiveCommentPostId}
                             onShare={handleSharePost}
                             onOpenProfile={openProfile}
@@ -4021,15 +5174,15 @@ export default function App() {
                 ) : profileSection === 'reels' ? (
                   profileVideos.length === 0 ? (
                     <div className="bobble-surface p-10 text-center space-y-3">
-                      <VideoIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
-                      <p className="text-sm font-medium text-slate-300">
+                      <VideoIcon className="w-8 h-8 text-blue-500/50 dark:text-sky-400/50 mx-auto" />
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                         No video reels uploaded yet
                       </p>
                       {isViewingOwnProfile && (
                         <button
                           type="button"
                           onClick={openVideoUploader}
-                          className="bobble-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                          className="bobble-btn neon-cta px-4 py-2 text-white text-xs font-semibold"
                         >
                           Upload Video Reel
                         </button>
@@ -4042,9 +5195,9 @@ export default function App() {
                           key={vid.id}
                           type="button"
                           onClick={() => setActiveTab('reels')}
-                          className="group bobble-surface hover:border-sky-400/50 overflow-hidden text-left transition-colors"
+                          className="group bobble-surface hover:border-blue-400 dark:hover:border-sky-400/50 overflow-hidden text-left transition-all"
                         >
-                          <div className="relative aspect-video bg-[#050914] overflow-hidden">
+                          <div className="relative aspect-video bg-slate-900 overflow-hidden">
                             {vid.posterUrl ? (
                               <img
                                 src={vid.posterUrl}
@@ -4058,16 +5211,16 @@ export default function App() {
                               </div>
                             )}
                             <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                              <div className="w-10 h-10 rounded-full bg-blue-600/90 flex items-center justify-center">
+                              <div className="w-10 h-10 rounded-full neon-cta flex items-center justify-center">
                                 <Play className="w-4 h-4 text-white fill-white ml-0.5" />
                               </div>
                             </div>
                           </div>
                           <div className="p-3 space-y-1">
-                            <p className="font-display text-sm font-semibold text-white line-clamp-1 group-hover:text-sky-400 transition-colors">
+                            <p className="font-display text-sm font-semibold text-slate-900 dark:text-white line-clamp-1 group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors">
                               {vid.title}
                             </p>
-                            <p className="text-xs text-slate-400 truncate">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
                               {vid.filmTitle} · {vid.likesCount} likes
                             </p>
                           </div>
@@ -4078,8 +5231,8 @@ export default function App() {
                 ) : isViewingOwnProfile && profileSection === 'watchlist' ? (
                   watchlistEntries.length === 0 ? (
                     <div className="bobble-surface p-10 text-center space-y-2">
-                      <FilmIcon className="w-8 h-8 text-sky-400/50 mx-auto" />
-                      <p className="text-sm font-medium text-slate-300">
+                      <FilmIcon className="w-8 h-8 text-blue-500/50 dark:text-sky-400/50 mx-auto" />
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                         Your watchlist is empty
                       </p>
                       <p className="text-xs text-slate-500">
@@ -4107,7 +5260,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => setActiveFilmId(catalogFilm.id)}
-                              className="aspect-[3/4] w-full overflow-hidden bg-[#050914]"
+                              className="aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-[#050914]"
                             >
                               <FilmPosterImage
                                 posterUrl={item.posterUrl}
@@ -4118,16 +5271,16 @@ export default function App() {
                               />
                             </button>
                             <div className="p-3 space-y-1">
-                              <p className="font-display text-sm font-semibold text-white truncate">
+                              <p className="font-display text-sm font-semibold text-slate-900 dark:text-white truncate">
                                 {item.filmTitle}
                               </p>
-                              <p className="text-[11px] text-slate-400 truncate">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                 <span className="font-mono">{item.filmYear}</span> · {item.filmDirector}
                               </p>
                               <button
                                 type="button"
                                 onClick={() => handleToggleWatchlist(catalogFilm)}
-                                className="text-xs text-sky-400 hover:text-sky-300 pt-1"
+                                className="text-xs font-semibold text-blue-600 dark:text-sky-400 hover:text-indigo-500 dark:hover:text-sky-300 pt-1"
                               >
                                 Remove
                               </button>
@@ -4137,23 +5290,24 @@ export default function App() {
                       })}
                     </div>
                   )
-                ) : activeProfileReviews.length === 0 ? (
+                ) : activeProfileReviews.length === 0 &&
+                  (profileSection !== 'bookmarks' || bookmarkedPosts.length === 0) ? (
                   <div className="bobble-surface p-10 text-center space-y-2">
-                    <Bookmark className="w-8 h-8 text-sky-400/50 mx-auto" />
-                    <p className="text-sm font-medium text-slate-300">
+                    <Bookmark className="w-8 h-8 text-blue-500/50 dark:text-sky-400/50 mx-auto" />
+                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                       {profileSection === 'bookmarks'
-                        ? 'No saved reviews yet'
+                        ? 'No saved posts or reviews yet'
                         : 'No film reviews logged yet'}
                     </p>
                   </div>
-                ) : profileLayout === 'grid' ? (
+                ) : profileLayout === 'grid' && activeProfileReviews.length > 0 ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     {activeProfileReviews.map((review) => (
                       <button
                         key={review.id}
                         type="button"
                         onClick={() => setActiveCommentReviewId(review.id)}
-                        className="group relative aspect-[3/4] rounded-2xl overflow-hidden bg-[#0B1224] border border-[#1C2B4F] text-left focus:outline-none focus:ring-2 focus:ring-sky-400"
+                        className="group relative aspect-[3/4] rounded-2xl overflow-hidden bg-slate-900 border border-indigo-200 dark:border-sky-400/20 text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
                         <FilmPosterImage
                           posterUrl={review.posterUrl}
@@ -4166,13 +5320,41 @@ export default function App() {
                           <p className="font-display text-xs font-semibold text-white line-clamp-1">
                             {review.filmTitle}
                           </p>
-                          <StarRatingDisplay rating={review.rating} size="xs" />
+                          <p className="font-mono text-[10px] text-sky-300 truncate">
+                            {review.filmYear} · {review.filmDirector}
+                          </p>
                         </div>
                       </button>
                     ))}
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    {profileSection === 'bookmarks' &&
+                      bookmarkedPosts.map((post) => {
+                        const author = allProfiles[post.authorUid] || viewedUser;
+                        const isLiked = post.isEditorial
+                          ? Boolean(editorialPostLikes[post.id])
+                          : Boolean(firestorePostLikes[post.id]);
+                        return (
+                          <PostCard
+                            key={`saved_${post.id}`}
+                            post={post}
+                            author={author}
+                            currentUid={uid}
+                            isFollowing={isFollowingUid(author.uid)}
+                            isLiked={isLiked}
+                            isBookmarked={Boolean(bookmarkedIds[post.id])}
+                            onToggleFollow={handleToggleFollow}
+                            onToggleLike={handleTogglePostLike}
+                            onToggleBookmark={handleTogglePostBookmark}
+                            onOpenComments={setActiveCommentPostId}
+                            onShare={handleSharePost}
+                            onOpenProfile={openProfile}
+                            onTagClick={openHashtagSearch}
+                            onDeletePost={handleDeletePost}
+                          />
+                        );
+                      })}
                     {activeProfileReviews.map((review) => {
                       const author = allProfiles[review.authorUid] || viewedUser;
                       const isLiked = review.isEditorial
@@ -4245,34 +5427,34 @@ export default function App() {
                 <div className="bobble-surface p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-sky-400" />
-                      <h3 className="font-display text-base font-semibold text-white">
+                      <Sparkles className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                      <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                         AI Studio &amp; Reels
                       </h3>
                     </div>
                     <button
                       type="button"
                       onClick={() => setActiveTab('reels')}
-                      className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+                      className="text-xs text-blue-600 dark:text-sky-400 hover:underline font-medium"
                     >
                       Watch reels
                     </button>
                   </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     Generate visuals and short clips in AI Studio, or swipe vertically through community Video Reels.
                   </p>
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => setActiveTab('ai-studio')}
-                      className="bobble-btn flex-1 py-2 px-3 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-semibold"
+                      className="bobble-btn neon-cta flex-1 py-2 px-3 text-white text-xs font-semibold"
                     >
                       Open AI Studio
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab('reels')}
-                      className="bobble-btn py-2 px-3 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-sky-300 text-xs font-semibold"
+                      className="bobble-btn py-2 px-3 bg-indigo-50 dark:bg-[#080E22] hover:bg-indigo-100 dark:hover:bg-[#132048] border border-indigo-200 dark:border-sky-400/20 text-blue-700 dark:text-sky-300 text-xs font-semibold"
                     >
                       Reels
                     </button>
@@ -4282,7 +5464,7 @@ export default function App() {
                 {/* Featured Screenings */}
                 <div className="bobble-surface p-4 space-y-3.5">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display text-base font-semibold text-white">
+                    <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                       Curated Program
                     </h3>
                     <button
@@ -4292,7 +5474,7 @@ export default function App() {
                         setSearchQuery('');
                         setActiveTab('explore');
                       }}
-                      className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+                      className="text-xs text-blue-600 dark:text-sky-400 hover:underline font-medium"
                     >
                       Explore all
                     </button>
@@ -4306,9 +5488,9 @@ export default function App() {
                           key={film.id}
                           type="button"
                           onClick={() => setActiveFilmId(film.id)}
-                          className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#050914]/80 transition-colors text-left group"
+                          className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-indigo-50/90 dark:hover:bg-[#080E22]/90 transition-colors text-left group"
                         >
-                          <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-[#1C2B4F] shrink-0">
+                          <div className="w-11 aspect-[3/4] rounded-md overflow-hidden border border-indigo-200 dark:border-sky-400/20 shrink-0">
                             <FilmPosterImage
                               posterUrl={film.posterUrl}
                               title={film.title}
@@ -4316,15 +5498,15 @@ export default function App() {
                             />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="font-display text-sm font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
+                            <p className="font-display text-sm font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 truncate transition-colors">
                               {film.title}
                             </p>
-                            <p className="text-[11px] text-slate-400 truncate">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                               <span className="font-mono">{film.year}</span> · {film.director}
                             </p>
                             {stat && (
-                              <p className="font-mono text-[11px] text-amber-400 mt-0.5 tabular-nums">
-                                ★ {stat.avg.toFixed(1)} · {stat.count} reviews
+                              <p className="font-mono text-[11px] text-blue-600 dark:text-sky-400 mt-0.5 tabular-nums">
+                                {stat.count} {stat.count === 1 ? 'review' : 'reviews'}
                               </p>
                             )}
                           </div>
@@ -4337,8 +5519,10 @@ export default function App() {
                 {/* Trending Topics */}
                 <div className="bobble-surface p-4 space-y-3">
                   <div className="flex items-center gap-2">
-                    <Hash className="w-4 h-4 text-sky-400" />
-                    <h3 className="text-sm font-bold text-white">Trending Topics</h3>
+                    <Hash className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Trending Topics
+                    </h3>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {TRENDING_FILM_TAGS.map((tag) => (
@@ -4346,7 +5530,7 @@ export default function App() {
                         key={tag}
                         type="button"
                         onClick={() => openHashtagSearch(tag)}
-                        className="bobble-btn px-2.5 py-1 bg-[#050914] hover:bg-blue-600/20 border border-[#1C2B4F] hover:border-sky-400/40 text-xs text-slate-300 hover:text-sky-300"
+                        className="bobble-btn px-2.5 py-1 bg-indigo-50 dark:bg-[#080E22] hover:bg-blue-500/15 border border-indigo-200 dark:border-sky-400/20 hover:border-blue-400 dark:hover:border-sky-400/45 text-xs text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-sky-300"
                       >
                         #{tag}
                       </button>
@@ -4357,7 +5541,9 @@ export default function App() {
                 {/* Creators to Follow */}
                 <div className="bobble-surface p-4 space-y-3.5">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-white">Creators to Follow</h3>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Creators to Follow
+                    </h3>
                     <button
                       type="button"
                       onClick={() => {
@@ -4365,7 +5551,7 @@ export default function App() {
                         setSearchQuery('');
                         setActiveTab('explore');
                       }}
-                      className="text-xs text-sky-400 hover:text-sky-300 font-medium"
+                      className="text-xs text-blue-600 dark:text-sky-400 hover:underline font-medium"
                     >
                       See all
                     </button>
@@ -4384,10 +5570,10 @@ export default function App() {
                           >
                             <Avatar user={u} size="sm" />
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold text-white group-hover:text-sky-400 truncate transition-colors">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 truncate transition-colors">
                                 {u.displayName}
                               </p>
-                              <p className="font-mono text-[11px] text-slate-400 truncate">
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                 @{u.username}
                               </p>
                             </div>
@@ -4397,8 +5583,8 @@ export default function App() {
                             onClick={() => handleToggleFollow(u.uid)}
                             className={`bobble-btn shrink-0 px-3 py-1 text-[11px] font-semibold border ${
                               following
-                                ? 'bg-[#111C38] text-slate-300 hover:bg-[#16254A] border-[#1C2B4F]'
-                                : 'bg-blue-600/20 text-sky-300 hover:bg-blue-600 hover:text-white border-sky-400/35'
+                                ? 'bg-indigo-50 dark:bg-[#132048] text-slate-700 dark:text-slate-300 border-indigo-200 dark:border-sky-400/20'
+                                : 'neon-cta text-white border-transparent'
                             }`}
                           >
                             {following ? 'Following' : 'Follow'}
@@ -4419,7 +5605,7 @@ export default function App() {
         <button
           type="button"
           onClick={scrollToPageTop}
-          className="bobble-btn fixed bottom-20 md:bottom-8 right-5 z-30 px-3.5 py-2.5 bg-gradient-to-r from-blue-600 to-sky-500 hover:from-blue-500 hover:to-sky-400 text-white text-xs font-semibold shadow-xl shadow-blue-950/60 border border-sky-300/30 flex items-center gap-1.5"
+          className="bobble-btn neon-cta fixed bottom-24 md:bottom-8 right-4 sm:right-6 z-30 px-3.5 py-2.5 text-white text-xs font-semibold border border-sky-300/30 flex items-center gap-1.5"
           aria-label="Scroll back to top"
         >
           <ArrowUp className="w-4 h-4" />
@@ -4427,54 +5613,92 @@ export default function App() {
         </button>
       )}
 
-      {/* Mobile Bottom Navigation */}
+      {/* Floating Mobile Bottom Navigation */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bobble-sidebar border-t border-[#1C2B4F] px-2 py-1.5"
+        className="md:hidden fixed bottom-2.5 left-3 right-3 z-30 bobble-sidebar border border-indigo-200/90 dark:border-sky-400/30 rounded-[28px] px-1.5 py-1 shadow-2xl shadow-blue-950/35 dark:shadow-blue-950/85"
         aria-label="Mobile navigation"
       >
-        <div className="grid grid-cols-5 items-center max-w-md mx-auto">
+        <div className="grid grid-cols-6 items-center max-w-md mx-auto">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'home' ? 'text-sky-400' : 'text-slate-400'
+            className={`min-h-[44px] flex flex-col items-center justify-center py-1 rounded-2xl transition-colors relative ${
+              activeTab === 'home'
+                ? 'text-blue-600 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400'
             }`}
           >
             <Home className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Home</span>
+            <span className="text-[9.5px] mt-0.5 font-semibold whitespace-nowrap">Home</span>
+            {activeTab === 'home' && (
+              <span className="mt-0.5 w-5 h-0.5 rounded-full bg-gradient-to-r from-sky-400 to-violet-500" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('explore')}
-            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'explore' ? 'text-sky-400' : 'text-slate-400'
+            className={`min-h-[44px] flex flex-col items-center justify-center py-1 rounded-2xl transition-colors relative ${
+              activeTab === 'explore'
+                ? 'text-blue-600 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400'
             }`}
           >
             <Compass className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Explore</span>
+            <span className="text-[9.5px] mt-0.5 font-semibold whitespace-nowrap">Explore</span>
+            {activeTab === 'explore' && (
+              <span className="mt-0.5 w-5 h-0.5 rounded-full bg-gradient-to-r from-sky-400 to-violet-500" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={openCreateHub}
-            className="flex flex-col items-center py-1 rounded-xl text-white"
+            className="flex flex-col items-center justify-center text-white -mt-5"
             aria-label="Create post or upload"
           >
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-900/50">
-              <Plus className="w-5 h-5" />
+            <div className="w-13 h-13 rounded-full neon-cta ring-4 ring-[#F4F7FF] dark:ring-[#040713] shadow-[0_0_24px_rgba(56,189,248,0.55)] flex items-center justify-center active:scale-95 transition-transform">
+              <Plus className="w-6 h-6 stroke-[2.5]" />
             </div>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('reels')}
-            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
-              activeTab === 'reels' ? 'text-sky-400' : 'text-slate-400'
+            className={`min-h-[44px] flex flex-col items-center justify-center py-1 rounded-2xl transition-colors relative ${
+              activeTab === 'reels'
+                ? 'text-blue-600 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            <VideoIcon className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Reels</span>
+            <Clapperboard className="w-5 h-5" />
+            <span className="text-[9.5px] mt-0.5 font-semibold whitespace-nowrap">Reels</span>
+            {activeTab === 'reels' && (
+              <span className="mt-0.5 w-5 h-0.5 rounded-full bg-gradient-to-r from-sky-400 to-violet-500" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('messages')}
+            className={`min-h-[44px] flex flex-col items-center justify-center py-1 rounded-2xl transition-colors relative ${
+              activeTab === 'messages'
+                ? 'text-blue-600 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            <div className="relative">
+              <MessageSquare className="w-5 h-5" />
+              {unreadMessagesCount > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-[9px] font-mono font-bold text-white flex items-center justify-center ring-2 ring-[#F4F7FF] dark:ring-[#040713]">
+                  {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[9.5px] mt-0.5 font-semibold whitespace-nowrap">Chat</span>
+            {activeTab === 'messages' && (
+              <span className="mt-0.5 w-5 h-0.5 rounded-full bg-gradient-to-r from-sky-400 to-violet-500" />
+            )}
           </button>
 
           <button
@@ -4486,14 +5710,17 @@ export default function App() {
                 setIsAuthModalOpen(true);
               }
             }}
-            className={`flex flex-col items-center py-1.5 rounded-xl transition-colors ${
+            className={`min-h-[44px] flex flex-col items-center justify-center py-1 rounded-2xl transition-colors relative ${
               activeTab === 'profile' && isViewingOwnProfile
-                ? 'text-sky-400'
-                : 'text-slate-400'
+                ? 'text-blue-600 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400'
             }`}
           >
             <User className="w-5 h-5" />
-            <span className="text-[10px] mt-0.5 font-medium whitespace-nowrap">Profile</span>
+            <span className="text-[9.5px] mt-0.5 font-semibold whitespace-nowrap">Profile</span>
+            {activeTab === 'profile' && isViewingOwnProfile && (
+              <span className="mt-0.5 w-5 h-0.5 rounded-full bg-gradient-to-r from-sky-400 to-violet-500" />
+            )}
           </button>
         </div>
       </nav>
@@ -4627,6 +5854,39 @@ export default function App() {
         />
       )}
 
+      {shareTargetModalState && (
+        <ShareTargetModal
+          title={shareTargetModalState.title}
+          subtitle={shareTargetModalState.subtitle}
+          sharedRef={shareTargetModalState.sharedRef}
+          shareUrl={shareTargetModalState.shareUrl}
+          currentUid={uid}
+          profiles={allProfiles}
+          conversations={conversations}
+          blockedUids={blockedUids}
+          onSendToUser={async (targetUid, note) => {
+            if (!requireSignedInProfile()) return;
+            const convId = await ensureConversationExists(targetUid);
+            if (!convId) return;
+            await handleSendRichMessage({
+              conversationId: convId,
+              type: shareTargetModalState.sharedRef.kind === 'reel' ? 'reel' : 'post',
+              text: note,
+              sharedRef: shareTargetModalState.sharedRef,
+            });
+            shareTargetModalState.onSharedCount?.();
+            showToast('Shared via Magic Blue Messenger');
+          }}
+          onCopyLink={() => {
+            void copyToClipboard(shareTargetModalState.shareUrl).then(() => {
+              shareTargetModalState.onSharedCount?.();
+              showToast('Link copied to clipboard');
+            });
+          }}
+          onClose={() => setShareTargetModalState(null)}
+        />
+      )}
+
       {reportTarget && (
         <ReportModal
           target={reportTarget}
@@ -4637,8 +5897,8 @@ export default function App() {
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-[#0B1224] border border-sky-400/40 text-white text-xs sm:text-sm font-medium shadow-2xl shadow-blue-950/60 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+        <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bobble-surface border-blue-400/50 dark:border-sky-400/40 text-slate-900 dark:text-white text-xs sm:text-sm font-medium flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}

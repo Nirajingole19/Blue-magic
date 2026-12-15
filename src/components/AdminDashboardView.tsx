@@ -80,15 +80,15 @@ export function AdminDashboardView({
 
   if (!isAdmin) {
     return (
-      <div className="bobble-surface p-8 text-center space-y-4">
-        <div className="w-14 h-14 rounded-2xl bg-blue-600/20 border border-sky-400/35 flex items-center justify-center mx-auto">
-          <Shield className="w-6 h-6 text-sky-400" />
+      <div className="bobble-surface p-8 text-center space-y-4 animate-page-enter">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500/15 to-purple-500/20 border border-indigo-200 dark:border-sky-400/35 flex items-center justify-center mx-auto">
+          <Shield className="w-6 h-6 text-blue-600 dark:text-sky-400" />
         </div>
         <div className="space-y-1.5">
-          <h2 className="font-display text-2xl font-bold text-white">
+          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
             Admin Console
           </h2>
-          <p className="text-sm text-slate-400 max-w-md mx-auto">
+          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
             {currentUid
               ? 'This moderation console is restricted to authorized platform administrators.'
               : 'Sign in with your administrator Google account to manage users, posts, and reports.'}
@@ -98,7 +98,7 @@ export function AdminDashboardView({
           <button
             type="button"
             onClick={onRequestAuth}
-            className="bobble-btn px-5 py-2.5 bg-gradient-to-r from-blue-600 to-sky-500 text-white text-sm font-semibold"
+            className="bobble-btn neon-cta min-h-[44px] px-5 py-2.5 text-white text-sm font-semibold"
           >
             Sign In as Admin
           </button>
@@ -108,20 +108,20 @@ export function AdminDashboardView({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-page-enter">
       {/* Admin Header + Stats */}
-      <div className="bobble-surface p-5 space-y-4">
+      <div className="bobble-surface p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-bold text-white flex items-center gap-2.5">
-              <ShieldCheck className="w-5 h-5 text-sky-400" />
+            <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+              <ShieldCheck className="w-5 h-5 text-blue-600 dark:text-sky-400" />
               Admin Moderation
             </h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
               Manage registered users, community posts, and moderation reports.
             </p>
           </div>
-          <div className="inline-flex p-1 rounded-2xl bg-[#050914] border border-[#1C2B4F]">
+          <div className="inline-flex p-1.5 rounded-2xl bg-indigo-50/90 dark:bg-[#050914] border border-indigo-200 dark:border-sky-400/20">
             {(
               [
                 { id: 'reports', label: `Reports (${openReportsCount})` },
@@ -133,10 +133,10 @@ export function AdminDashboardView({
                 key={tab.id}
                 type="button"
                 onClick={() => setSection(tab.id)}
-                className={`bobble-btn px-3.5 py-2 text-xs font-semibold whitespace-nowrap ${
+                className={`bobble-btn min-h-[38px] px-3.5 py-2 text-xs font-semibold whitespace-nowrap ${
                   section === tab.id
-                    ? 'bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'neon-cta text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {tab.label}
@@ -146,27 +146,27 @@ export function AdminDashboardView({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-[#050914]/80 border border-[#1C2B4F] rounded-2xl p-3.5">
-            <p className="text-xs text-slate-400">Open Reports</p>
-            <p className="font-mono text-2xl font-bold text-amber-400 tabular-nums mt-1">
+          <div className="bobble-subcard p-3.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Open Reports</p>
+            <p className="font-mono text-2xl font-bold text-amber-500 dark:text-amber-400 tabular-nums mt-1">
               {openReportsCount}
             </p>
           </div>
-          <div className="bg-[#050914]/80 border border-[#1C2B4F] rounded-2xl p-3.5">
-            <p className="text-xs text-slate-400">Members</p>
-            <p className="font-mono text-2xl font-bold text-white tabular-nums mt-1">
+          <div className="bobble-subcard p-3.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Members</p>
+            <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
               {communityUsers.length}
             </p>
           </div>
-          <div className="bg-[#050914]/80 border border-[#1C2B4F] rounded-2xl p-3.5">
-            <p className="text-xs text-slate-400">Community Posts</p>
-            <p className="font-mono text-2xl font-bold text-sky-400 tabular-nums mt-1">
+          <div className="bobble-subcard p-3.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Community Posts</p>
+            <p className="font-mono text-2xl font-bold text-blue-600 dark:text-sky-400 tabular-nums mt-1">
               {posts.filter((p) => !p.isEditorial).length}
             </p>
           </div>
-          <div className="bg-[#050914]/80 border border-[#1C2B4F] rounded-2xl p-3.5">
-            <p className="text-xs text-slate-400">Reviews & Reels</p>
-            <p className="font-mono text-2xl font-bold text-white tabular-nums mt-1">
+          <div className="bobble-subcard p-3.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Reviews & Reels</p>
+            <p className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-1">
               {reviews.filter((r) => !r.isEditorial).length +
                 videos.filter((v) => !v.isEditorial).length}
             </p>
@@ -179,9 +179,11 @@ export function AdminDashboardView({
         <div className="space-y-3">
           {reports.length === 0 ? (
             <div className="bobble-surface p-8 text-center space-y-2">
-              <Flag className="w-8 h-8 text-slate-600 mx-auto" />
-              <p className="text-sm font-semibold text-white">No reports in queue</p>
-              <p className="text-xs text-slate-400">
+              <Flag className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                No reports in queue
+              </p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 User-submitted reports on posts, reviews, videos, or profiles will appear here.
               </p>
             </div>
@@ -189,8 +191,8 @@ export function AdminDashboardView({
             reports.map((report) => (
               <div key={report.id} className="bobble-surface p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-slate-400 flex items-center gap-2">
-                    <span className="font-semibold text-sky-300 uppercase">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                    <span className="font-semibold text-blue-600 dark:text-sky-300 uppercase">
                       {report.targetType}
                     </span>
                     <span>·</span>
@@ -199,10 +201,10 @@ export function AdminDashboardView({
                     <span
                       className={
                         report.status === 'open'
-                          ? 'text-amber-400 font-semibold'
+                          ? 'text-amber-500 dark:text-amber-400 font-semibold'
                           : report.status === 'resolved'
-                            ? 'text-emerald-400 font-semibold'
-                            : 'text-slate-400'
+                            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                            : 'text-slate-500 dark:text-slate-400'
                       }
                     >
                       {report.status}
@@ -210,11 +212,11 @@ export function AdminDashboardView({
                   </div>
                 </div>
                 {report.targetLabel && (
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
                     {report.targetLabel}
                   </p>
                 )}
-                <p className="text-xs text-slate-300 bg-[#050914]/80 border border-[#1C2B4F] rounded-xl p-3">
+                <p className="text-xs text-slate-700 dark:text-slate-300 bobble-subcard p-3">
                   Reason: {report.reason}
                 </p>
 
@@ -224,7 +226,7 @@ export function AdminDashboardView({
                       <button
                         type="button"
                         onClick={() => onDeleteReportedTarget(report)}
-                        className="bobble-btn px-3 py-1.5 bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-200 hover:text-white flex items-center gap-1.5"
+                        className="bobble-btn min-h-[38px] px-3 py-1.5 bg-red-500/10 dark:bg-red-600/20 hover:bg-red-600 border border-red-500/35 text-xs font-semibold text-red-700 dark:text-red-200 hover:text-white flex items-center gap-1.5"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Remove Content & Resolve
@@ -235,7 +237,7 @@ export function AdminDashboardView({
                       onClick={() =>
                         onUpdateReportStatus(report, 'resolved', 'Reviewed by admin')
                       }
-                      className="bobble-btn px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600 border border-sky-400/35 text-xs font-semibold text-sky-300 hover:text-white flex items-center gap-1.5"
+                      className="bobble-btn min-h-[38px] px-3 py-1.5 bg-blue-500/10 dark:bg-blue-600/20 hover:bg-blue-600 border border-blue-400/35 dark:border-sky-400/35 text-xs font-semibold text-blue-700 dark:text-sky-300 hover:text-white flex items-center gap-1.5"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Mark Resolved
@@ -245,7 +247,7 @@ export function AdminDashboardView({
                       onClick={() =>
                         onUpdateReportStatus(report, 'dismissed', 'No violation found')
                       }
-                      className="bobble-btn px-3 py-1.5 bg-[#050914] hover:bg-[#111C38] border border-[#1C2B4F] text-xs font-semibold text-slate-300 flex items-center gap-1.5"
+                      className="bobble-btn min-h-[38px] px-3 py-1.5 bg-white/85 dark:bg-[#050914] hover:bg-indigo-100/70 dark:hover:bg-[#111C38] border border-indigo-200 dark:border-sky-400/20 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       Dismiss
@@ -266,13 +268,15 @@ export function AdminDashboardView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter registered members by name or @username..."
-            className="w-full bg-[#0B1224] border border-[#1C2B4F] focus:border-sky-400 focus:outline-none rounded-2xl px-4 py-2.5 text-sm text-white placeholder-slate-500"
+            className="w-full bg-white/90 dark:bg-[#0B1224] border border-indigo-200 dark:border-sky-400/20 focus:border-blue-500 dark:focus:border-sky-400 focus:outline-none rounded-2xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
           />
 
           {communityUsers.length === 0 ? (
             <div className="bobble-surface p-8 text-center space-y-2">
-              <Users className="w-8 h-8 text-slate-600 mx-auto" />
-              <p className="text-sm font-semibold text-white">No registered users yet</p>
+              <Users className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                No registered users yet
+              </p>
             </div>
           ) : (
             communityUsers.map((user) => (
@@ -284,19 +288,19 @@ export function AdminDashboardView({
                   <Avatar user={user} size="md" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-semibold text-white truncate">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {user.displayName}
                       </p>
                       {user.verified && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
                       )}
                       {user.suspended && (
-                        <span className="text-[11px] font-semibold text-red-400">
+                        <span className="text-[11px] font-semibold text-red-500 dark:text-red-400">
                           · Suspended
                         </span>
                       )}
                     </div>
-                    <p className="text-xs font-mono text-slate-400 truncate">
+                    <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
                       @{user.username} · {user.followersCount} followers
                     </p>
                   </div>
@@ -306,10 +310,10 @@ export function AdminDashboardView({
                   <button
                     type="button"
                     onClick={() => onToggleVerifyUser(user)}
-                    className={`bobble-btn px-3 py-1.5 text-xs font-semibold border ${
+                    className={`bobble-btn min-h-[38px] px-3 py-1.5 text-xs font-semibold border ${
                       user.verified
-                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-300'
-                        : 'bg-[#050914] border-[#1C2B4F] text-slate-300 hover:border-sky-400/40'
+                        ? 'bg-blue-500/15 border-blue-500/40 dark:border-sky-400/50 text-blue-700 dark:text-sky-300'
+                        : 'bg-white/85 dark:bg-[#050914] border-indigo-200 dark:border-sky-400/20 text-slate-700 dark:text-slate-300 hover:border-blue-500 dark:hover:border-sky-400/40'
                     }`}
                   >
                     {user.verified ? 'Verified' : 'Verify'}
@@ -318,10 +322,10 @@ export function AdminDashboardView({
                     <button
                       type="button"
                       onClick={() => onToggleSuspendUser(user)}
-                      className={`bobble-btn px-3 py-1.5 text-xs font-semibold border flex items-center gap-1 ${
+                      className={`bobble-btn min-h-[38px] px-3 py-1.5 text-xs font-semibold border flex items-center gap-1 ${
                         user.suspended
-                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                          : 'bg-red-500/15 border-red-500/35 text-red-200 hover:bg-red-600/30'
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-200'
+                          : 'bg-red-500/10 dark:bg-red-500/15 border-red-500/35 text-red-700 dark:text-red-200 hover:bg-red-600 hover:text-white'
                       }`}
                     >
                       <Ban className="w-3.5 h-3.5" />
@@ -346,15 +350,17 @@ export function AdminDashboardView({
                 className="bobble-surface p-4 flex items-start justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
-                  <p className="text-xs font-mono text-sky-400">
+                  <p className="text-xs font-mono text-blue-600 dark:text-sky-400">
                     POST ({post.mediaType}) · {post.createdAtLabel}
                   </p>
-                  <p className="text-sm text-white line-clamp-2">{post.caption}</p>
+                  <p className="text-sm text-slate-800 dark:text-white line-clamp-2">
+                    {post.caption}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onDeletePost(post)}
-                  className="bobble-btn px-3 py-1.5 bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-200 hover:text-white shrink-0 flex items-center gap-1"
+                  className="bobble-btn min-h-[38px] px-3 py-1.5 bg-red-500/10 dark:bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-700 dark:text-red-200 hover:text-white shrink-0 flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Delete
@@ -370,15 +376,17 @@ export function AdminDashboardView({
                 className="bobble-surface p-4 flex items-start justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
-                  <p className="text-xs font-mono text-sky-400">
-                    REVIEW · {rev.filmTitle} ({rev.rating}/5★) · {rev.createdAtLabel}
+                  <p className="text-xs font-mono text-blue-600 dark:text-sky-400">
+                    REVIEW · {rev.filmTitle} · {rev.createdAtLabel}
                   </p>
-                  <p className="text-sm text-white line-clamp-2">{rev.reviewText}</p>
+                  <p className="text-sm text-slate-800 dark:text-white line-clamp-2">
+                    {rev.reviewText}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onDeleteReview(rev.id)}
-                  className="bobble-btn px-3 py-1.5 bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-200 hover:text-white shrink-0 flex items-center gap-1"
+                  className="bobble-btn min-h-[38px] px-3 py-1.5 bg-red-500/10 dark:bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-700 dark:text-red-200 hover:text-white shrink-0 flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Delete
@@ -394,15 +402,17 @@ export function AdminDashboardView({
                 className="bobble-surface p-4 flex items-start justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
-                  <p className="text-xs font-mono text-sky-400">
+                  <p className="text-xs font-mono text-blue-600 dark:text-sky-400">
                     REEL · {vid.title} · {vid.createdAtLabel}
                   </p>
-                  <p className="text-sm text-white line-clamp-2">{vid.caption}</p>
+                  <p className="text-sm text-slate-800 dark:text-white line-clamp-2">
+                    {vid.caption}
+                  </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onDeleteVideo(vid)}
-                  className="bobble-btn px-3 py-1.5 bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-200 hover:text-white shrink-0 flex items-center gap-1"
+                  className="bobble-btn min-h-[38px] px-3 py-1.5 bg-red-500/10 dark:bg-red-600/20 hover:bg-red-600 border border-red-500/40 text-xs font-semibold text-red-700 dark:text-red-200 hover:text-white shrink-0 flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Delete
@@ -413,7 +423,7 @@ export function AdminDashboardView({
           {posts.filter((p) => !p.isEditorial).length === 0 &&
             reviews.filter((r) => !r.isEditorial).length === 0 &&
             videos.filter((v) => !v.isEditorial).length === 0 && (
-              <div className="bobble-surface p-8 text-center text-xs text-slate-400">
+              <div className="bobble-surface p-8 text-center text-xs text-slate-600 dark:text-slate-400">
                 No user-submitted posts, reviews, or video reels yet.
               </div>
             )}
